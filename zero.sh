@@ -35,10 +35,11 @@ make CONF=ios-zero JOBS="$(sysctl -n hw.ncpu)" hotspot
 mkdir -p ../vm
 cp build/ios-zero/jdk/lib/zero/libjvm.dylib ../vm/
 cd ../vm
-lipo -verify_arch arm64 libjvm.dylib
+lipo libjvm.dylib -verify_arch arm64
 xcrun vtool -show-build libjvm.dylib | grep -E 'platform +IOS$'
 otool -L libjvm.dylib
 nm -gU libjvm.dylib > symbols.txt
 grep ' _JNI_CreateJavaVM$' symbols.txt
-grep -aq 'Zero VM' libjvm.dylib
-if nm -u libjvm.dylib | grep -E 'pthread_jit|JIT26|DeviceHasTXM'; then exit 1; fi
+LC_ALL=C grep -aq 'Zero VM' libjvm.dylib
+nm -u libjvm.dylib > imports.txt
+if grep -E 'pthread_jit|JIT26|DeviceHasTXM' imports.txt; then exit 1; fi
