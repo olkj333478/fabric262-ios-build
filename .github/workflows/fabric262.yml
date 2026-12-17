@@ -88,6 +88,27 @@ jobs:
           test "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" -ge 26
           HOMEBREW_NO_AUTO_UPDATE=1 brew install ldid
           export CMAKE_POLICY_VERSION_MINIMUM=3.5
+          mkdir -p depends
+          for v in 8 17 21 25; do
+            curl -fsSL --retry 3 "https://assets.angelauramc.dev/openjdk/ios-arm64/jre$v-ios-aarch64.zip" -o "$RUNNER_TEMP/jre$v.zip"
+            unzip -jo "$RUNNER_TEMP/jre$v.zip" "jre$v-*.tar.xz" -d depends
+            tar tf depends/jre$v-*.tar.xz > "$RUNNER_TEMP/files$v"
+            grep 'libjvm.dylib RUNNER=1 RELEASE=1 PLATFORM=2 BOOTJDK="$JAVA_HOME/bin"
+          python3 - <<'PY'
+          import zipfile, pathlib
+          ipa, = pathlib.Path('artifacts').glob('*.ipa')
+          with zipfile.ZipFile(ipa) as z:
+              assert z.testzip() is None
+              assert any(p.endswith('.app/fabric262.json') for p in z.namelist())
+              assert any('/java_runtimes/java-25-openjdk/' in p and p.endswith('/libjvm.dylib') for p in z.namelist())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fabric262-Java25-experimental
+          path: artifacts/*.ipa
+          if-no-files-found: error
+ "$RUNNER_TEMP/files$v"
+          done
           make all RUNNER=1 RELEASE=1 PLATFORM=2 BOOTJDK="$JAVA_HOME/bin"
           python3 - <<'PY'
           import zipfile, pathlib
