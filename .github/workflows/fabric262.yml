@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   package:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -80,13 +80,13 @@ jobs:
           (root/"resources/fabric262.json").write_text(json.dumps(profile))
       - uses: actions/setup-java@v4
         with:
-          distribution: zulu
+          distribution: temurin
           java-version: '8'
       - name: Build full iOS launcher with bundled Java
         run: |
           xcodebuild -version
           test "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" -ge 26
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install ldid
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install ldid
           export CMAKE_POLICY_VERSION_MINIMUM=3.5
           mkdir -p depends
           for v in 8 17 21 25; do
