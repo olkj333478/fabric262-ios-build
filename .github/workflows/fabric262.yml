@@ -1,0 +1,102 @@
+name: Fabric 26.2 Java 25 interpreter experiment
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: AngelAuraMC/Amethyst-iOS
+          ref: f98c4133c72d39e06ceac42b57cc4477c52105fc
+          submodules: recursive
+          persist-credentials: false
+      - name: Configure interpreter and game profile
+        shell: python3 {0}
+        run: |
+          """Apply only to pinned Amethyst source. Run in checkout root."""
+          from pathlib import Path
+          import json
+          
+          root = Path("Natives")
+          def edit(name, *changes):
+              path = root / name
+              lines = path.read_text().splitlines(keepends=True)
+              for first, last, marker, replacement in sorted(changes, reverse=True):
+                  assert marker in lines[first], (name, first, lines[first])
+                  lines[first:last+1] = [replacement + "\n"]
+              path.write_text("".join(lines))
+          
+          edit("JavaLauncher.m",
+              (107,148,"DeviceGetJITFlags",'''    unsetenv("JAVA_TOOL_OPTIONS");
+              unsetenv("_JAVA_OPTIONS");
+              unsetenv("JDK_JAVA_OPTIONS");
+              minVersion = MAX(25, minVersion);'''),
+              (270,273,"mirror mapped",""),
+              (357,357,"init_loadCustomJvmFlags",'''    margv[++margc] = "-Xint";
+              margv[++margc] = "-XX:-UseCompiler";
+              NSLog(@"[Fabric262] Java interpreter requested");'''))
+          edit("LauncherNavigationController.m", (426,474,"hasTrollStoreJIT","    handler();"))
+          edit("LauncherMenuViewController.m", (137,158,"getEntitlementValue",""))
+          edit("main.m", (314,334,"sandbox",""))
+          path = root / "PLProfiles.m"
+          s = path.read_text()
+          assert s.count('@"latest-release"') == 1
+          s = s.replace('@"latest-release"', '@"fabric-loader-0.19.3-26.2", @"javaVersion": @"25"')
+          marker = '    self.profileDict = parseJSONFromFile(self.profilePath);'
+          assert s.count(marker) == 1
+          path.write_text(s.replace(marker, '''    NSFileManager *fm = NSFileManager.defaultManager;
+              NSString *base = self.profilePath.stringByDeletingLastPathComponent;
+              NSString *vid = @"fabric-loader-0.19.3-26.2";
+              NSString *dir = [base stringByAppendingPathComponent:[@"versions" stringByAppendingPathComponent:vid]];
+              NSString *target = [dir stringByAppendingPathComponent:[vid stringByAppendingPathExtension:@"json"]];
+              NSError *err = nil;
+              [fm createDirectoryAtPath:[base stringByAppendingPathComponent:@"mods"] withIntermediateDirectories:YES attributes:nil error:nil];
+              if (![fm fileExistsAtPath:target]) {
+                  NSString *src = [NSBundle.mainBundle pathForResource:@"fabric262" ofType:@"json"];
+                  if (!src || ![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:&err] ||
+                      ![fm copyItemAtPath:src toPath:target error:&err]) {
+                      NSLog(@"[Fabric262] Profile install failed: %@", err);
+                  }
+              }
+          ''' + marker))
+          for name in root.glob("*.m"):
+              if name.name in ("JavaLauncher.m","LauncherMenuViewController.m","LauncherNavigationController.m","main.m"):
+                  src = name.read_text()
+                  assert src.count("{") == src.count("}"), name
+          import urllib.request
+          url = "https://meta.fabricmc.net/v2/versions/loader/26.2/0.19.3/profile/json"
+          with urllib.request.urlopen(url,timeout=45) as response:
+              profile = json.load(response)
+          assert profile["id"] == "fabric-loader-0.19.3-26.2"
+          assert profile["inheritsFrom"] == "26.2"
+          assert profile["mainClass"] == "net.fabricmc.loader.impl.launch.knot.KnotClient"
+          assert any(lib["name"] == "net.fabricmc:fabric-loader:0.19.3" for lib in profile["libraries"])
+          (root/"resources/fabric262.json").write_text(json.dumps(profile))
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '8'
+      - name: Build full iOS launcher with bundled Java
+        run: |
+          brew install ldid
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
+          make all RUNNER=1 RELEASE=1 PLATFORM=2 BOOTJDK="$JAVA_HOME/bin"
+          python3 - <<'PY'
+          import zipfile, pathlib
+          ipa, = pathlib.Path('artifacts').glob('*.ipa')
+          with zipfile.ZipFile(ipa) as z:
+              assert z.testzip() is None
+              assert any(p.endswith('.app/fabric262.json') for p in z.namelist())
+              assert any('/java_runtimes/java-25-openjdk/' in p and p.endswith('/libjvm.dylib') for p in z.namelist())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fabric262-Java25-experimental
+          path: artifacts/*.ipa
+          if-no-files-found: error
