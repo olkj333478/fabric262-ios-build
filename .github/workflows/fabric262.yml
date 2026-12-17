@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   zero:
+    needs: launcher
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
@@ -44,4 +45,61 @@ jobs:
         with:
           name: java25-zero
           path: vm/libjvm.dylib
+          if-no-files-found: error
+
+  launcher:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: launcher.tar
+          key: amethyst-f98c413-java25-v1-${{ hashFiles('launcher.patch', 'launcher.sh', 'profile.py') }}
+      - uses: actions/checkout@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          repository: AngelAuraMC/Amethyst-iOS
+          ref: f98c4133c72d39e06ceac42b57cc4477c52105fc
+          path: app
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Build launcher and Java 25 class library payload
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash launcher.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-components
+          path: launcher.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  package:
+    needs: [zero, launcher]
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: java25-zero
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-components
+      - name: Assemble, sign and verify interpreter-only IPA
+        run: bash package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fabric262-Java25-Zero
+          path: Fabric262-Zero.ipa
           if-no-files-found: error

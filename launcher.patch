@@ -1,0 +1,1040 @@
+diff --git a/Makefile b/Makefile
+index d50fe9c..e615261 100644
+--- a/Makefile
++++ b/Makefile
+@@ -105,9 +105,6 @@ $(error PLATFORM is not valid.)
+ endif
+ 
+ AME_BUNDLE_DIR      ?= $(OUTPUTDIR)/AngelAuraAmethyst.app
+-AME_JRE8_DIR        ?= $(SOURCEDIR)/depends/java-8-openjdk
+-AME_JRE17_DIR       ?= $(SOURCEDIR)/depends/java-17-openjdk
+-AME_JRE21_DIR       ?= $(SOURCEDIR)/depends/java-21-openjdk
+ AME_JRE25_DIR       ?= $(SOURCEDIR)/depends/java-25-openjdk
+ 
+ # Function to use later for checking dependencies
+@@ -287,21 +284,12 @@ jre: native
+ 	echo '[Amethyst v$(VERSION)] jre - start'
+ 	mkdir -p $(SOURCEDIR)/depends
+ 	cd $(SOURCEDIR)/depends; \
+-	$(call METHOD_JAVA_UNPACK,8,'https://assets.angelauramc.dev/openjdk/ios-arm64/jre8-ios-aarch64.zip'); \
+-	$(call METHOD_JAVA_UNPACK,17,'https://assets.angelauramc.dev/openjdk/ios-arm64/jre17-ios-aarch64.zip'); \
+-	$(call METHOD_JAVA_UNPACK,21,'https://assets.angelauramc.dev/openjdk/ios-arm64/jre21-ios-aarch64.zip'); \
+ 	$(call METHOD_JAVA_UNPACK,25,'https://assets.angelauramc.dev/openjdk/ios-arm64/jre25-ios-aarch64.zip'); \
+ 	if [ -f "$(ls jre*.tar.xz)" ]; then rm $(SOURCEDIR)/depends/jre*.tar.xz; fi; \
+ 	cd $(SOURCEDIR); \
+ 	rm -rf $(SOURCEDIR)/depends/java-*-openjdk/{ASSEMBLY_EXCEPTION,bin,include,jre,legal,LICENSE,man,THIRD_PARTY_README,lib/{ct.sym,jspawnhelper,libjsig.dylib,src.zip,tools.jar}}; \
+ 	$(call METHOD_DIRCHECK,$(OUTPUTDIR)/java_runtimes); \
+-	cp -R $(AME_JRE8_DIR) $(OUTPUTDIR)/java_runtimes; \
+-	cp -R $(AME_JRE17_DIR) $(OUTPUTDIR)/java_runtimes; \
+-	cp -R $(AME_JRE21_DIR) $(OUTPUTDIR)/java_runtimes; \
+ 	cp -R $(AME_JRE25_DIR) $(OUTPUTDIR)/java_runtimes; \
+-	cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-8-openjdk/lib; \
+-	cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-17-openjdk/lib;
+-	cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-21-openjdk/lib;
+ 	cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-25-openjdk/lib
+ 	echo '[Amethyst v$(VERSION)] jre - end'
+ 
+diff --git a/Natives/CMakeLists.txt b/Natives/CMakeLists.txt
+index 08004e6..068561e 100644
+--- a/Natives/CMakeLists.txt
++++ b/Natives/CMakeLists.txt
+@@ -22,11 +22,9 @@ include_directories(
+   "external/fishhook"
+   "external/lzma"
+   "external/mesa"
+-  "external/AltKit"
+   "external/Apple"
+   "external/ballpa1n"
+   "external/ballpa1n/wrapped"
+-  "external/mach"
+ )
+ 
+ # For cacio support library
+@@ -94,8 +92,6 @@ target_link_libraries(AmethystAccountJNI)
+ 
+ # Angel Aura Amethyst
+ add_executable(AngelAuraAmethyst
+-  dyld_bypass_validation.m
+-  dyld_patch_platform.m
+   main.m
+   main_hook.m
+   JavaLauncher.m
+@@ -121,7 +117,6 @@ add_executable(AngelAuraAmethyst
+   external/NRFileManager/NSFileManager+NRFileManager.m
+   external/ballpa1n/HostManager.c
+   external/ballpa1n/wrapped/HostManagerBridge.m
+-  external/mach/mach_excServer.c
+ 
+   installer/FabricInstallViewController.m
+   installer/ForgeInstallViewController.m
+@@ -186,10 +181,8 @@ target_link_libraries(AngelAuraAmethyst
+   lzma
+   "-F'${CMAKE_CURRENT_LIST_DIR}/build'"
+   "-F'${CMAKE_CURRENT_LIST_DIR}/resources/Frameworks'"
+-  "-framework AltKit"
+   "-framework AuthenticationServices"
+   "-framework AVFoundation"
+-  "-framework CAltKit"
+   "-framework CoreFoundation"
+   "-framework CoreGraphics"
+   "-framework CoreImage"
+diff --git a/Natives/Info.plist b/Natives/Info.plist
+index abd83a5..d7c1710 100644
+--- a/Natives/Info.plist
++++ b/Natives/Info.plist
+@@ -123,12 +123,8 @@
+ 	<true/>
+ 	<key>MinimumOSVersion</key>
+ 	<string>14.0</string>
+-	<key>NSBonjourServices</key>
+-	<array>
+-		<string>_altserver._tcp</string>
+-	</array>
+ 	<key>NSLocalNetworkUsageDescription</key>
+-	<string>Angel Aura Amethyst uses the local network to find and communicate with AltServer and LAN servers.</string>
++	<string>Angel Aura Amethyst uses the local network to find LAN servers.</string>
+ 	<key>NSMicrophoneUsageDescription</key>
+ 	<string>Angel Aura Amethyst uses the microphone to enable support for voice chat mods.</string>
+ 	<key>UIApplicationSceneManifest</key>
+diff --git a/Natives/JavaLauncher.m b/Natives/JavaLauncher.m
+index abc38cb..37df049 100644
+--- a/Natives/JavaLauncher.m
++++ b/Natives/JavaLauncher.m
+@@ -70,105 +70,31 @@ void init_loadCustomEnv() {
+     }
+ }
+ 
+-void init_loadCustomJvmFlags(int* argc, const char** argv) {
+-    NSString *jvmargs = [PLProfiles resolveKeyForCurrentProfile:@"javaArgs"];
+-    if (jvmargs == nil) return;
+-    // Make the separator happy
+-    jvmargs = [jvmargs stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+-    jvmargs = [@" " stringByAppendingString:jvmargs];
+-
+-    NSLog(@"[JavaLauncher] Reading custom JVM flags");
+-    NSArray *argsToPurge = @[@"Xms", @"Xmx", @"d32", @"d64"];
+-    for (NSString *arg in [jvmargs componentsSeparatedByString:@" -"]) {
+-        NSString *jvmarg = [arg stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+-        if (jvmarg.length == 0) continue;
+-        BOOL ignore = NO;
+-        for (NSString *argToPurge in argsToPurge) {
+-            if ([jvmarg hasPrefix:argToPurge]) {
+-                NSLog(@"[JavaLauncher] Ignored JVM flag: -%@", jvmarg);
+-                ignore = YES;
+-                break;
+-            }
+-        }
+-        if (ignore) continue;
+-
+-        ++*argc;
+-        argv[*argc] = [@"-" stringByAppendingString:jvmarg].UTF8String;
+-
+-        NSLog(@"[JavaLauncher] Added custom JVM flag: %s", argv[*argc]);
+-    }
+-}
+-
+ int launchJVM(NSString *username, id launchTarget, int width, int height, int minVersion) {
+     NSLog(@"[JavaLauncher] Beginning JVM launch");
+ 
+     init_loadDefaultEnv();
+     init_loadCustomEnv();
+ 
+-    DeviceGetJITFlags(YES); // refresh JIT flags right after loading env
+-    BOOL requiresTXMWorkaround = DeviceHasJITFlags(JIT_FLAG_FORCE_MIRRORED | JIT_FLAG_HAS_TXM);
+-    BOOL jit26AlwaysAttached = getPrefBool(@"debug.debug_always_attached_jit");
+-    if (requiresTXMWorkaround) {
+-        static void *result;
+-        if(!result) result = JIT26CreateRegionLegacy(getpagesize());
+-        if ((uint32_t)result != 0x690000E0) {
+-            munmap(result, getpagesize());
+-            // we can't continue since legacy script only allows calling breakpoint once
+-            NSString *inBundleScriptPath = [NSBundle.mainBundle pathForResource:@"UniversalJIT26" ofType:@"js"];
+-            NSString *lcAppInfoPath = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"LCAppInfo.plist"];
+-            NSMutableDictionary *lcAppInfo = [NSMutableDictionary dictionaryWithContentsOfFile:lcAppInfoPath];
+-            if(lcAppInfo) {
+-                // if this is inside LiveContainer, we assign script ourselves and prompt user to restart Amethyst
+-                lcAppInfo[@"jitLaunchScriptJs"] = [[NSData dataWithContentsOfFile:inBundleScriptPath] base64EncodedStringWithOptions:0];
+-                if([lcAppInfo writeToFile:lcAppInfoPath atomically:YES]) {
+-                    showDialog(localize(@"Error", nil), @"Amethyst was launched with a legacy script. We have updated the script to Universal, please restart LiveContainer to continue.");
+-                    [PLLogOutputView handleExitCode:1];
+-                    return 1;
+-                }
+-            }
+-            [NSFileManager.defaultManager copyItemAtPath:inBundleScriptPath toPath:[NSString stringWithFormat:@"%s/UniversalJIT26.js", getenv("AME_HOME")] error:nil];
+-            showDialog(localize(@"Error", nil), @"Support for legacy script has been removed. Please switch to Universal JIT script. To import it, long-press on Amethyst when enabling JIT in StikDebug and tap \"Assign Script\", then go to Amethyst's Documents directory and pick it. (on sideloaded StikDebug, the builtin script is named Amethyst-MeloNX.js)");
+-            [PLLogOutputView handleExitCode:1];
+-            return 1;
+-        }
+-        JIT26SendJITScript([NSString stringWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"UniversalJIT26Extension" ofType:@"js"]]);
+-        JIT26SetDetachAfterFirstBr(!jit26AlwaysAttached);
+-        // make sure we don't get stuck in EXC_BAD_ACCESS
+-        task_set_exception_ports(mach_task_self(), EXC_MASK_BAD_ACCESS, 0, EXCEPTION_DEFAULT, MACHINE_THREAD_STATE);
+-    }
+-    if (!requiresTXMWorkaround || jit26AlwaysAttached) {
+-        if (jit26AlwaysAttached) {
+-            // Only allow StikDebug to catch our breakpoints to prevent any stutters
+-            task_set_exception_ports(mach_task_self(), EXC_MASK_ALL & ~EXC_MASK_BREAKPOINT, 0,
+-                EXCEPTION_DEFAULT, THREAD_STATE_NONE);
+-        }
+-        // Activate Library Validation bypass for external runtime and dylibs (JNA, etc)
+-        init_bypassDyldLibValidation();
+-    } else {
+-        NSLog(@"[DyldLVBypass] Hook disabled! Loading unsigned dylib will cause code signature error.");
++    // Profiles created by earlier builds may refer to a different VM.
++    unsetenv("JAVA_TOOL_OPTIONS");
++    unsetenv("_JAVA_OPTIONS");
++    unsetenv("JDK_JAVA_OPTIONS");
++    unsetenv("JDK_ALTERNATE_VM");
++    NSString *javaHome = [NSBundle.mainBundle.bundlePath
++        stringByAppendingPathComponent:@"java_runtimes/java-25-openjdk"];
++    if (minVersion > 25 || ![fm fileExistsAtPath:[javaHome stringByAppendingPathComponent:@"lib/server/libjvm.dylib"]]) {
++        UIKit_returnToSplitView();
++        showDialog(localize(@"Error", nil), minVersion > 25
++            ? @"This version requires a newer Java runtime than Java 25."
++            : @"The bundled Java 25 Zero runtime is missing.");
++        return 1;
+     }
+ 
+     BOOL launchJar = NO;
+     NSString *gameDir;
+-    NSString *defaultJRETag;
+     NSCAssert(launchTarget, @"Unexpected nil launchTarget");
+     if ([launchTarget isKindOfClass:NSDictionary.class]) {
+-        // Get preferred Java version from current profile
+-        int preferredJavaVersion = [PLProfiles resolveKeyForCurrentProfile:@"javaVersion"].intValue;
+-        if (preferredJavaVersion > 0) {
+-            if (minVersion > preferredJavaVersion) {
+-                NSLog(@"[JavaLauncher] Profile's preferred Java version (%d) does not meet the minimum version (%d), dropping request", preferredJavaVersion, minVersion);
+-            } else {
+-                NSDebugLog(@"[PLProfiles] Applying javaVersion");
+-                minVersion = preferredJavaVersion;
+-            }
+-        }
+-        if (minVersion <= 8) {
+-            defaultJRETag = @"1_16_5_older";
+-        } else {
+-            defaultJRETag = @"1_17_newer";
+-        }
+-
+         // Setup RENDERER
+         NSString *renderer = [PLProfiles resolveKeyForCurrentProfile:@"renderer"];
+         NSLog(@"[JavaLauncher] RENDERER is set to %@\n", renderer);
+@@ -179,31 +105,9 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+             [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]]
+             .stringByStandardizingPath;
+     } else {
+-        defaultJRETag = @"execute_jar";
+         gameDir = @(getenv("GAME_DIR"));
+         launchJar = YES;
+     }
+-    NSLog(@"[JavaLauncher] Looking for Java %d or later", minVersion);
+-    NSString *javaHome = getSelectedJavaHome(defaultJRETag, minVersion);
+-
+-    if (javaHome == nil) {
+-        UIKit_returnToSplitView();
+-        BOOL isExecuteJar = [defaultJRETag isEqualToString:@"execute_jar"];
+-        showDialog(localize(@"Error", nil), [NSString stringWithFormat:localize(@"java.error.missing_runtime", nil),
+-            isExecuteJar ? [launchTarget lastPathComponent] : PLProfiles.current.selectedProfile[@"lastVersionId"], minVersion]);
+-        return 1;
+-    } else if ([javaHome hasPrefix:@(getenv("AME_HOME"))]) {
+-        // Copy libawt_xawt.dylib
+-        NSString *dest = [NSString stringWithFormat:@"%@/lib/libawt_xawt.dylib", javaHome];
+-        NSString *source = [NSString stringWithFormat:@"%@/Frameworks/libawt_xawt.dylib", NSBundle.mainBundle.bundlePath];
+-        NSError *error;
+-        [fm removeItemAtPath:dest error:nil];
+-        [fm copyItemAtPath:source toPath:dest error:&error];
+-        if (error) {
+-            NSLog(@"[JavaLauncher] Copy libawt_xawt.dylib failed: %@", error.localizedDescription);
+-        }
+-    }
+-
+     setenv("JAVA_HOME", javaHome.UTF8String, 1);
+     NSLog(@"[JavaLauncher] JAVA_HOME has been set to %@", javaHome);
+ 
+@@ -268,11 +172,6 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+     margv[++margc] = "-XX:+UnlockExperimentalVMOptions";
+     margv[++margc] = "-XX:+DisablePrimordialThreadGuardPages";
+ 
+-    // On iOS 26, use mirror mapped JIT by default
+-    if (@available(iOS 26.0, *)) {
+-        margv[++margc] = "-XX:+MirrorMappedCodeCache";
+-    }
+-
+     // Disable Forge 1.16.x early progress window
+     margv[++margc] = "-Dfml.earlyprogresswindow=false";
+ 
+@@ -351,11 +250,22 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+ 
+     if ([launchTarget isKindOfClass:NSDictionary.class]) {
+         for (NSString *arg in launchTarget[@"arguments"][@"jvm_processed"]) {
++            if ([arg hasPrefix:@"-XXaltjvm="] || [arg isEqualToString:@"-Xcomp"] ||
++                [arg isEqualToString:@"-Xmixed"] || [arg isEqualToString:@"-XX:+UseCompiler"]) {
++                continue;
++            }
++            if (margc >= (int)(sizeof(margv) / sizeof(*margv)) - 12) {
++                UIKit_returnToSplitView();
++                showDialog(localize(@"Error", nil), @"Too many JVM arguments in the game profile.");
++                return 1;
++            }
+             margv[++margc] = arg.UTF8String;
+         }
+     }
+ 
+-    init_loadCustomJvmFlags(&margc, (const char **)margv);
++    margv[++margc] = "-Xint";
++    margv[++margc] = "-XX:-UseCompiler";
++    margv[++margc] = "-showversion";
+     NSLog(@"[Init] Found JLI lib");
+ 
+     NSString *classpath = [NSString stringWithFormat:@"%@/*", librariesPath];
+diff --git a/Natives/LauncherMenuViewController.m b/Natives/LauncherMenuViewController.m
+index e82c1af..16f068d 100644
+--- a/Natives/LauncherMenuViewController.m
++++ b/Natives/LauncherMenuViewController.m
+@@ -1,7 +1,6 @@
+ #import "authenticator/BaseAuthenticator.h"
+ #import "AccountListViewController.h"
+ #import "AFNetworking.h"
+-#import "ALTServerConnection.h"
+ #import "LauncherNavigationController.h"
+ #import "LauncherMenuViewController.h"
+ #import "LauncherNewsViewController.h"
+@@ -115,16 +114,7 @@
+     
+     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+     
+-    self.navigationController.toolbarHidden = NO;
+-    UIActivityIndicatorViewStyle indicatorStyle = UIActivityIndicatorViewStyleMedium;
+-    UIActivityIndicatorView *toolbarIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:indicatorStyle];
+-    [toolbarIndicator startAnimating];
+-    self.toolbarItems = @[
+-        [[UIBarButtonItem alloc] initWithCustomView:toolbarIndicator],
+-        [[UIBarButtonItem alloc] init]
+-    ];
+-    self.toolbarItems[1].tintColor = UIColor.labelColor;
+-    
++    self.navigationController.toolbarHidden = YES;
+     // Setup the account button
+     self.accountBtnItem = [self drawAccountButton];
+     
+@@ -134,29 +124,6 @@
+     [self.tableView selectRowAtIndexPath:indexPath animated:YES scrollPosition:UITableViewScrollPositionNone];
+     [self tableView:self.tableView didSelectRowAtIndexPath:indexPath];
+     self.lastSelectedIndex = 1;
+-    
+-    if (getEntitlementValue(@"get-task-allow")) {
+-        [self displayProgress:localize(@"login.jit.checking", nil)];
+-        if (isJITEnabled(false)) {
+-            [self displayProgress:localize(@"login.jit.enabled", nil)];
+-            [self displayProgress:nil];
+-        } else if (@available(iOS 17.0, *)) {
+-            // enabling JIT for 17.0+ is done when we actually launch the game
+-        } else {
+-            [self enableJITWithAltKit];
+-        }
+-    } else if (!NSProcessInfo.processInfo.macCatalystApp && !getenv("SIMULATOR_DEVICE_NAME")) {
+-        [self displayProgress:localize(@"login.jit.fail", nil)];
+-        [self displayProgress:nil];
+-        UIAlertController* alert = [UIAlertController alertControllerWithTitle:localize(@"login.jit.fail.title", nil)
+-            message:localize(@"login.jit.fail.description_unsupported", nil)
+-            preferredStyle:UIAlertControllerStyleAlert];
+-        UIAlertAction* okAction = [UIAlertAction actionWithTitle:localize(@"OK", nil) style:UIAlertActionStyleDefault handler:^(id action){
+-            exit(-1);
+-        }];
+-        [alert addAction:okAction];
+-        [self presentViewController:alert animated:YES completion:nil];
+-    }
+ }
+ 
+ - (void)viewWillAppear:(BOOL)animated {
+@@ -339,36 +306,4 @@
+     }
+ }
+ 
+-- (void)displayProgress:(NSString *)status {
+-    if (status == nil) {
+-        [(UIActivityIndicatorView *)self.toolbarItems[0].customView stopAnimating];
+-    } else {
+-        self.toolbarItems[1].title = status;
+-    }
+-}
+-
+-- (void)enableJITWithAltKit {
+-    [ALTServerManager.sharedManager startDiscovering];
+-    [ALTServerManager.sharedManager autoconnectWithCompletionHandler:^(ALTServerConnection *connection, NSError *error) {
+-        if (error) {
+-            NSLog(@"[AltKit] Could not auto-connect to server. %@", error.localizedRecoverySuggestion);
+-            [self displayProgress:localize(@"login.jit.fail", nil)];
+-            [self displayProgress:nil];
+-        }
+-        [connection enableUnsignedCodeExecutionWithCompletionHandler:^(BOOL success, NSError *error) {
+-            if (success) {
+-                NSLog(@"[AltKit] Successfully enabled JIT compilation!");
+-                [ALTServerManager.sharedManager stopDiscovering];
+-                [self displayProgress:localize(@"login.jit.enabled", nil)];
+-                [self displayProgress:nil];
+-            } else {
+-                NSLog(@"[AltKit] Error enabling JIT: %@", error.localizedRecoverySuggestion);
+-                [self displayProgress:localize(@"login.jit.fail", nil)];
+-                [self displayProgress:nil];
+-            }
+-            [connection disconnect];
+-        }];
+-    }];
+-}
+-
+ @end
+diff --git a/Natives/LauncherNavigationController.m b/Natives/LauncherNavigationController.m
+index eee30d9..43910a8 100644
+--- a/Natives/LauncherNavigationController.m
++++ b/Natives/LauncherNavigationController.m
+@@ -1,7 +1,6 @@
+ #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+ #import "authenticator/BaseAuthenticator.h"
+ #import "AFNetworking.h"
+-#import "ALTServerConnection.h"
+ #import "CustomControlsViewController.h"
+ #import "DownloadProgressViewController.h"
+ #import "JavaGUIViewController.h"
+@@ -247,11 +246,10 @@ static void *ProgressObserverContext = &ProgressObserverContext;
+     if (!vc.requiredJavaVersion) {
+         return;
+     }
+-    [self invokeAfterJITEnabled:^{
+-        vc.modalPresentationStyle = UIModalPresentationFullScreen;
+-        NSLog(@"[ModInstaller] launching %@", vc.filepath);
+-        [self presentViewController:vc animated:YES completion:nil];
+-    }];
++    localVersionList = remoteVersionList = nil;
++    vc.modalPresentationStyle = UIModalPresentationFullScreen;
++    NSLog(@"[ModInstaller] launching %@", vc.filepath);
++    [self presentViewController:vc animated:YES completion:nil];
+ }
+ 
+ - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentAtURL:(NSURL *)url {
+@@ -383,10 +381,8 @@ static void *ProgressObserverContext = &ProgressObserverContext;
+ 
+         self.progressViewMain.observedProgress = nil;
+         if (self.task.metadata) {
+-            __block NSDictionary *metadata = self.task.metadata;
+-            [self invokeAfterJITEnabled:^{
+-                UIKit_launchMinecraftSurfaceVC(self.view.window, metadata);
+-            }];
++            localVersionList = remoteVersionList = nil;
++            UIKit_launchMinecraftSurfaceVC(self.view.window, self.task.metadata);
+         } else {
+             [self reloadProfileList];
+         }
+@@ -422,59 +418,6 @@ static void *ProgressObserverContext = &ProgressObserverContext;
+     });
+ }
+ 
+-- (void)invokeAfterJITEnabled:(void(^)(void))handler {
+-    localVersionList = remoteVersionList = nil;
+-    BOOL hasTrollStoreJIT = getEntitlementValue(@"jb.pmap_cs.custom_trust");
+-    BOOL isLiveContainer = getenv("LC_HOME_PATH") != NULL;
+-
+-    if (isJITEnabled(false)) {
+-        [ALTServerManager.sharedManager stopDiscovering];
+-        handler();
+-        return;
+-    } else if (hasTrollStoreJIT) {
+-        NSURL *jitURL = [NSURL URLWithString:[NSString stringWithFormat:@"apple-magnifier://enable-jit?bundle-id=%@", NSBundle.mainBundle.bundleIdentifier]];
+-        [UIApplication.sharedApplication openURL:jitURL options:@{} completionHandler:nil];
+-        // Do not return, wait for TrollStore to enable JIT and jump back
+-    } else if (getPrefBool(@"debug.debug_skip_wait_jit")) {
+-        NSLog(@"Debug option skipped waiting for JIT. Java might not work.");
+-        handler();
+-        return;
+-    } else if (@available(iOS 17.4, *)) {
+-        NSString *scriptDataString = @"";
+-        if(DeviceHasJITFlags(JIT_FLAG_FORCE_MIRRORED | JIT_FLAG_HAS_TXM)) {
+-            NSData *scriptData = [NSData dataWithContentsOfFile:[NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"UniversalJIT26.js"]];
+-            scriptDataString = [@"&script-data=" stringByAppendingString:[scriptData base64EncodedStringWithOptions:0]];
+-        }
+-        [UIApplication.sharedApplication openURL:[NSURL URLWithString:[NSString stringWithFormat:@"stikjit://enable-jit?bundle-id=%@&pid=%d%@", NSBundle.mainBundle.bundleIdentifier, getpid(), scriptDataString]] options:@{} completionHandler:nil];
+-    } else {
+-        // Assuming 16.7-17.3.1. SideStore still lacks this URL scheme at the time of writing, so it only jumps to SideStore.
+-        [UIApplication.sharedApplication openURL:[NSURL URLWithString:[NSString stringWithFormat:@"sidestore://sidejit-enable?pid=%d", getpid()]] options:@{} completionHandler:nil];
+-    }
+-
+-    self.progressText.text = localize(@"launcher.wait_jit.title", nil);
+-
+-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:localize(@"launcher.wait_jit.title", nil)
+-        message:hasTrollStoreJIT ? localize(@"launcher.wait_jit_trollstore.message", nil) : localize(@"launcher.wait_jit.message", nil)
+-        preferredStyle:UIAlertControllerStyleAlert];
+-/* TODO:
+-    UIAlertAction *cancel = [UIAlertAction actionWithTitle:localize(@"Cancel", nil) style:UIAlertActionStyleCancel handler:^{
+-        
+-    }];
+-    [alert addAction:cancel];
+-*/
+-    [self presentViewController:alert animated:YES completion:nil];
+-
+-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+-        while (!isJITEnabled(false)) {
+-            // Perform check for every 200ms
+-            usleep(1000*200);
+-        }
+-        dispatch_async(dispatch_get_main_queue(), ^{
+-            [alert dismissViewControllerAnimated:YES completion:handler];
+-        });
+-    });
+-}
+-
+ #pragma mark - UIPopoverPresentationControllerDelegate
+ - (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller traitCollection:(UITraitCollection *)traitCollection {
+     return UIModalPresentationNone;
+diff --git a/Natives/LauncherPreferencesViewController.m b/Natives/LauncherPreferencesViewController.m
+index d7f764a..625d3d8 100644
+--- a/Natives/LauncherPreferencesViewController.m
++++ b/Natives/LauncherPreferencesViewController.m
+@@ -318,20 +318,6 @@
+         ], @[
+         // Java tweaks
+             @{@"icon": @"sparkles"},
+-            @{@"key": @"manage_runtime",
+-                @"hasDetail": @YES,
+-                @"icon": @"cube",
+-                @"type": self.typeChildPane,
+-                @"canDismissWithSwipe": @YES,
+-                @"class": LauncherPrefManageJREViewController.class,
+-                @"enableCondition": whenNotInGame
+-            },
+-            @{@"key": @"java_args",
+-                @"hasDetail": @YES,
+-                @"icon": @"slider.vertical.3",
+-                @"type": self.typeTextField,
+-                @"enableCondition": whenNotInGame
+-            },
+             @{@"key": @"env_variables",
+                 @"hasDetail": @YES,
+                 @"icon": @"terminal",
+@@ -366,20 +352,6 @@
+         ], @[
+             // Debug settings - only recommended for developer use
+             @{@"icon": @"ladybug"},
+-            @{@"key": @"debug_always_attached_jit",
+-                @"hasDetail": @YES,
+-                @"icon": @"app.connected.to.app.below.fill",
+-                @"type": self.typeSwitch,
+-                @"enableCondition": ^BOOL(){
+-                    return DeviceHasJITFlags(JIT_FLAG_FORCE_MIRRORED | JIT_FLAG_HAS_TXM) && whenNotInGame();
+-                },
+-            },
+-            @{@"key": @"debug_skip_wait_jit",
+-                @"hasDetail": @YES,
+-                @"icon": @"forward",
+-                @"type": self.typeSwitch,
+-                @"enableCondition": whenNotInGame
+-            },
+             @{@"key": @"debug_hide_home_indicator",
+                 @"hasDetail": @YES,
+                 @"icon": @"iphone.and.arrow.forward",
+diff --git a/Natives/LauncherProfileEditorViewController.m b/Natives/LauncherProfileEditorViewController.m
+index af5957f..6b56331 100644
+--- a/Natives/LauncherProfileEditorViewController.m
++++ b/Natives/LauncherProfileEditorViewController.m
+@@ -56,10 +56,6 @@
+     NSArray *rendererList = getRendererNames(YES);
+     NSArray *touchControlList = [self listFilesAtPath:[NSString stringWithFormat:@"%s/controlmap", getenv("AME_HOME")]];
+     NSArray *gamepadControlList = [self listFilesAtPath:[NSString stringWithFormat:@"%s/controlmap/gamepads", getenv("AME_HOME")]];
+-    NSMutableArray *javaList = [getPrefObject(@"java.java_homes") allKeys].mutableCopy;
+-    [javaList sortUsingSelector:@selector(compare:)];
+-    javaList[0] = @"(default)";
+-
+     // Setup version picker
+     [self setupVersionPicker];
+     id typeVersionPicker = ^void(UITableViewCell *cell, NSString *section, NSString *key, NSDictionary *item){
+@@ -131,20 +127,6 @@
+               @"pickKeys": gamepadControlList,
+               @"pickList": gamepadControlList
+             },
+-            // Java tweaks
+-            @{@"key": @"javaVersion",
+-              @"icon": @"cube",
+-              @"title": @"preference.manage_runtime.header.default",
+-              @"type": self.typePickField,
+-              @"pickKeys": javaList,
+-              @"pickList": javaList
+-            },
+-            @{@"key": @"javaArgs",
+-              @"icon": @"slider.vertical.3",
+-              @"title": @"preference.title.java_args",
+-              @"type": self.typeTextField,
+-              @"placeholder": @"(default)"
+-            }
+         ]
+     ];
+ 
+diff --git a/Natives/PLPreferences.m b/Natives/PLPreferences.m
+index 872a280..004f465 100644
+--- a/Natives/PLPreferences.m
++++ b/Natives/PLPreferences.m
+@@ -50,13 +50,11 @@
+         @"java": @{
+             @"java_homes": @{
+                 @"0": @{
+-                    @"1_16_5_older": @"8",
+-                    @"1_17_newer": @"17",
+-                    @"execute_jar": @"8"
++                    @"1_16_5_older": @"25",
++                    @"1_17_newer": @"25",
++                    @"execute_jar": @"25"
+                 }.mutableCopy,
+-                @"8": @"internal",
+-                @"17": @"internal",
+-                @"21": @"internal"
++                @"25": @"internal"
+             }.mutableCopy,
+             @"java_args": @"",
+             @"env_variables": @"",
+@@ -80,8 +78,6 @@
+ 
+         defaults[@"java"][@"manage_runtime"] = @""; // stub
+         defaults[@"debug"] = @{
+-            @"debug_always_attached_jit": @NO,
+-            @"debug_skip_wait_jit": @NO,
+             @"debug_hide_home_indicator": @NO,
+             @"debug_ipad_ui": @(realUIIdiom == UIUserInterfaceIdiomPad),
+             @"debug_auto_correction": @YES,
+diff --git a/Natives/PLProfiles.m b/Natives/PLProfiles.m
+index b2a29e2..03f570c 100644
+--- a/Natives/PLProfiles.m
++++ b/Natives/PLProfiles.m
+@@ -14,7 +14,7 @@ static PLProfiles* current;
+         @"profiles": @{
+             @"(Default)": @{
+                 @"name": @"(Default)",
+-                @"lastVersionId": @"latest-release"
++                @"lastVersionId": @"fabric-loader-0.19.3-26.2", @"javaVersion": @"25"
+             }
+         },
+         @"selectedProfile": @"(Default)"
+@@ -63,6 +63,20 @@ static PLProfiles* current;
+ - (id)initWithCurrentInstance {
+     self = [super init];
+     self.profilePath = [@(getenv("GAME_DIR")) stringByAppendingPathComponent:@"launcher_profiles.json"];
++    NSFileManager *fm = NSFileManager.defaultManager;
++    NSString *base = self.profilePath.stringByDeletingLastPathComponent;
++    NSString *vid = @"fabric-loader-0.19.3-26.2";
++    NSString *dir = [base stringByAppendingPathComponent:[@"versions" stringByAppendingPathComponent:vid]];
++    NSString *target = [dir stringByAppendingPathComponent:[vid stringByAppendingPathExtension:@"json"]];
++    NSError *err = nil;
++    [fm createDirectoryAtPath:[base stringByAppendingPathComponent:@"mods"] withIntermediateDirectories:YES attributes:nil error:nil];
++    if (![fm fileExistsAtPath:target]) {
++        NSString *src = [NSBundle.mainBundle pathForResource:@"fabric262" ofType:@"json"];
++        if (!src || ![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:&err] ||
++            ![fm copyItemAtPath:src toPath:target error:&err]) {
++            NSLog(@"[Fabric262] Profile install failed: %@", err);
++        }
++    }
+     self.profileDict = parseJSONFromFile(self.profilePath);
+     if (self.profileDict[@"NSErrorObject"]) {
+         self.profileDict = PLProfiles.defaultProfiles;
+diff --git a/Natives/main.m b/Natives/main.m
+index ac11cf4..a8b93d0 100644
+--- a/Natives/main.m
++++ b/Natives/main.m
+@@ -24,9 +24,6 @@
+ #include "codesign.h"
+ 
+ #define CS_PLATFORM_BINARY 0x4000000
+-#define PT_TRACE_ME 0
+-#define PT_DETACH 11 
+-int ptrace(int, pid_t, caddr_t, int);
+ #define fm NSFileManager.defaultManager
+ extern char** environ;
+ 
+@@ -78,7 +75,6 @@ bool init_checkForsubstrated() {
+ 
+ bool init_checkForJailbreak() {
+     if (NSProcessInfo.processInfo.macCatalystApp) {
+-        // macOS doesn't automatically enable JIT.
+         return false;
+     } else if (init_checkForsubstrated()) {
+         return true;
+@@ -126,7 +122,6 @@ void init_logDeviceAndVer(char *argument) {
+     printEntitlementAvailability(@"com.apple.developer.kernel.extended-virtual-addressing");
+     printEntitlementAvailability(@"com.apple.developer.kernel.increased-memory-limit");
+     printEntitlementAvailability(@"com.apple.private.security.no-sandbox");
+-    //printEntitlementAvailability(@"dynamic-codesigning");
+ }
+ 
+ void init_redirectStdio() {
+@@ -284,14 +279,6 @@ int main(int argc, char *argv[]) {
+                    JNI_TRUE, JNI_FALSE, JNI_TRUE);
+     }
+ 
+-    if (!isJITEnabled(true) && argc == 2) {
+-        NSLog(@"calling ptrace(PT_TRACE_ME)");
+-        // Child process can call to PT_TRACE_ME
+-        // then both parent and child processes get CS_DEBUGGED
+-        int ret = ptrace(PT_TRACE_ME, 0, 0, 0);
+-        return ret;
+-    }
+-
+     setenv("BUNDLE_PATH", dirname(argv[0]), 1);
+     isJailbroken = init_checkForJailbreak();
+     init_setupHomeDirectory();
+@@ -312,28 +299,6 @@ int main(int argc, char *argv[]) {
+     init_setupAccounts();
+     init_setupCustomControls();
+ 
+-    // If sandbox is disabled, W^X JIT can be enabled by Amethyst itself
+-    if (!isJITEnabled(true) && getEntitlementValue(@"com.apple.private.security.no-sandbox")) {
+-        NSLog(@"[Pre-init] no-sandbox: YES, trying to enable JIT");
+-        int pid;
+-        int ret = posix_spawnp(&pid, argv[0], NULL, NULL, (char *[]){argv[0], "", NULL}, environ);
+-        if (ret == 0) {
+-            // Cleanup child process
+-            waitpid(pid, NULL, WUNTRACED);
+-            ptrace(PT_DETACH, pid, NULL, 0);
+-            kill(pid, SIGTERM);
+-            wait(NULL);
+-
+-            if (isJITEnabled(true)) {
+-                NSLog(@"[Pre-init] JIT has been enabled with PT_TRACE_ME");
+-            } else {
+-                NSLog(@"[Pre-init] Failed to enable JIT: unknown reason");
+-            }
+-        } else {
+-            NSLog(@"[Pre-init] Failed to enable JIT: posix_spawn() failed errno %d", errno);
+-        }
+-    }
+-
+     @autoreleasepool {
+         return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class]));
+     }
+diff --git a/Natives/main_hook.m b/Natives/main_hook.m
+index 7039e76..d668991 100644
+--- a/Natives/main_hook.m
++++ b/Natives/main_hook.m
+@@ -3,19 +3,14 @@
+ #import "SurfaceViewController.h"
+ #import "ios_uikit_bridge.h"
+ #import "utils.h"
+-#import "mach_excServer.h"
+ 
+ #include <dlfcn.h>
+ #include <libgen.h>
+ #include <pthread.h>
+ #include "external/fishhook/fishhook.h"
+ 
+-mach_port_t excPort;
+-void *hooked_dlopen_26_ppl(const char *path, int mode);
+-
+ void (*orig_abort)();
+ void (*orig_exit)(int code);
+-void* (*orig_dlopen)(const char* path, int mode);
+ int (*orig_open)(const char *path, int oflag, ...);
+ 
+ void handle_fatal_exit(int code) {
+@@ -67,106 +62,6 @@ void hooked_exit(int code) {
+     orig_exit(code);
+ }
+ 
+-void* hooked_dlopen(const char* path, int mode) {
+-    BOOL shouldUseDyldBypass26PPL = NO;
+-    if (DeviceHasJITFlags(JIT_FLAG_FORCE_MIRRORED)) {
+-        shouldUseDyldBypass26PPL = hwRedirectOrig[0] && !DeviceHasJITFlags(JIT_FLAG_HAS_TXM);
+-    }
+-    // Only patch Mach-O and use dyld bypass dylib is in the home dir
+-    // or tmp dir: LiveContainer makes a symlink to its own tmp dir so checking home dir alone would fail
+-    const char *home = getenv("HOME");
+-    const char *tmp = getenv("TMPDIR");
+-    char fullpath[PATH_MAX];
+-    BOOL shouldUseDyldBypass = path && realpath(path, fullpath) && (strstr(fullpath, home) || strstr(fullpath, tmp));
+-    shouldUseDyldBypass26PPL &= shouldUseDyldBypass;
+-    if (shouldUseDyldBypass) {
+-        PLPatchMachOPlatformForFile(path);
+-    }
+-    if (shouldUseDyldBypass26PPL) {
+-        __attribute__((musttail)) return hooked_dlopen_26_ppl(path, mode);
+-    } else if (shouldUseDyldBypass) {
+-        /// Special case for LiveContainer multitask mode where it hooks dlopen to hook mmap, which will break this dyld bypass, so we redirect calls to the original dlopen.
+-        static void *(*sys_dlopen)(const char *, int);
+-        if(!sys_dlopen) sys_dlopen = dlsym(RTLD_NEXT, "dlopen");
+-        __attribute__((musttail)) return sys_dlopen(path, mode);
+-    } else {
+-        __attribute__((musttail)) return orig_dlopen(path, mode);
+-    }
+-}
+-// hack dlopen for non-TXM 26.x
+-void *exception_handler(void *unused) {
+-    mach_msg_server(mach_exc_server, sizeof(union __RequestUnion__catch_mach_exc_subsystem), excPort, MACH_MSG_OPTION_NONE);
+-    abort();
+-}
+-void *hooked_dlopen_26_ppl(const char *path, int mode) {
+-    if (!excPort) {
+-        mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &excPort);
+-        mach_port_insert_right(mach_task_self(), excPort, excPort, MACH_MSG_TYPE_MAKE_SEND);
+-        pthread_t thread;
+-        pthread_create(&thread, NULL, exception_handler, NULL);
+-    }
+-    
+-    // save old thread states
+-    exception_mask_t mask = EXC_MASK_BREAKPOINT;
+-    mach_msg_type_number_t masksCnt = 1;
+-    exception_handler_t handler = excPort;
+-    exception_behavior_t behavior = EXCEPTION_STATE | MACH_EXCEPTION_CODES;
+-    thread_state_flavor_t flavor = ARM_THREAD_STATE64;
+-    arm_debug_state64_t origDebugState;
+-    mach_port_t thread = mach_thread_self();
+-    thread_get_state(thread, ARM_DEBUG_STATE64, (thread_state_t)&origDebugState, &(mach_msg_type_number_t){ARM_DEBUG_STATE64_COUNT});
+-    thread_swap_exception_ports(thread, mask, handler, behavior, flavor, &mask, &masksCnt, &handler, &behavior, &flavor);
+-    assert(masksCnt == 1);
+-    
+-    // hook stuff. this will overwrite LiveContainer private container multitask's hook, we will load __TEXT using JIT inside
+-    arm_debug_state64_t hookDebugState = {0};
+-    for(int i = 0; i < 6 && hwRedirectOrig[i]; i++) {
+-        hookDebugState.__bvr[i] = (uint64_t)hwRedirectOrig[i];
+-        hookDebugState.__bcr[i] = 0x1e5;
+-    }
+-    thread_set_state(thread, ARM_DEBUG_STATE64, (thread_state_t)&hookDebugState, ARM_DEBUG_STATE64_COUNT);
+-    
+-    // fixup @loader_path since we cannot use musttail here
+-    void *result;
+-    void *callerAddr = __builtin_return_address(0);
+-    struct dl_info info;
+-    if (path && !strncmp(path, "@loader_path/", 13) && dladdr(callerAddr, &info)) {
+-        char resolvedPath[PATH_MAX];
+-        snprintf(resolvedPath, sizeof(resolvedPath), "%s/%s", dirname((char *)info.dli_fname), path + 13);
+-        result = orig_dlopen(resolvedPath, mode);
+-    } else {
+-        result = orig_dlopen(path, mode);
+-    }
+-    
+-    // restore old thread states
+-    thread_set_state(thread, ARM_DEBUG_STATE64, (thread_state_t)&origDebugState, ARM_DEBUG_STATE64_COUNT);
+-    thread_swap_exception_ports(thread, mask, handler, behavior, flavor, &mask, &masksCnt, &handler, &behavior, &flavor);
+-    
+-    return result;
+-}
+-kern_return_t catch_mach_exception_raise_state( mach_port_t exception_port, exception_type_t exception, const mach_exception_data_t code, mach_msg_type_number_t codeCnt, int *flavor, const thread_state_t old_state, mach_msg_type_number_t old_stateCnt, thread_state_t new_state, mach_msg_type_number_t *new_stateCnt) {
+-    arm_thread_state64_t *old = (arm_thread_state64_t *)old_state;
+-    arm_thread_state64_t *new = (arm_thread_state64_t *)new_state;
+-    uint64_t pc = arm_thread_state64_get_pc(*old);
+-    
+-    for(int i = 0; i < 6 && hwRedirectOrig[i]; i++) {
+-        if(pc == (uint64_t)hwRedirectOrig[i]) {
+-            *new = *old;
+-            *new_stateCnt = old_stateCnt;
+-            arm_thread_state64_set_pc_fptr(*new, hwRedirectTarget[i]);
+-            return KERN_SUCCESS;
+-        }
+-    }
+-    NSLog(@"[DyldLVBypass] Unknown breakpoint at pc: %p", (void*)pc);
+-    return KERN_FAILURE;
+-}
+-kern_return_t catch_mach_exception_raise(mach_port_t exception_port, mach_port_t thread, mach_port_t task, exception_type_t exception, mach_exception_data_t code, mach_msg_type_number_t codeCnt) {
+-    abort();
+-}
+-kern_return_t catch_mach_exception_raise_state_identity(mach_port_t exception_port, mach_port_t thread, mach_port_t task, exception_type_t exception, mach_exception_data_t code, mach_msg_type_number_t codeCnt, int *flavor, thread_state_t old_state, mach_msg_type_number_t old_stateCnt, thread_state_t new_state, mach_msg_type_number_t *new_stateCnt) {
+-    abort();
+-}
+-
+ int hooked_open(const char *path, int oflag, ...) {
+     va_list args;
+     va_start(args, oflag);
+@@ -184,7 +79,6 @@ void init_hookFunctions() {
+         {"abort", hooked_abort, (void *)&orig_abort},
+         {"__assert_rtn", hooked___assert_rtn, NULL},
+         {"exit", hooked_exit, (void *)&orig_exit},
+-        {"dlopen", hooked_dlopen, (void *)&orig_dlopen},
+         {"open", hooked_open, (void *)&orig_open}
+     };
+     rebind_symbols(rebindings, sizeof(rebindings)/sizeof(struct rebinding));
+diff --git a/Natives/utils.h b/Natives/utils.h
+index 431b61e..f18d3da 100644
+--- a/Natives/utils.h
++++ b/Natives/utils.h
+@@ -54,37 +54,12 @@ BOOL debugLogEnabled, isJailbroken;
+ 
+ //__weak UIViewController *viewController;
+ 
+-#define CS_DEBUGGED 0x10000000
+ int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize);
+-BOOL isJITEnabled(BOOL checkCSOps);
+-// legacy method used to check if we're using universal script
+-void* JIT26CreateRegionLegacy(size_t len);
+-// used for large memory regions
+-void* JIT26PrepareRegion(void *addr, size_t len);
+-// same as JIT26PrepareRegion, but used for smaller memory regions
+-// and retain content instead of filling 0x69
+-void JIT26PrepareRegionForPatching(void *addr, size_t len);
+-void JIT26SetDetachAfterFirstBr(BOOL value);
+-void JIT26SendJITScript(NSString* script);
+-BOOL JIT26IsLikelyDebuggerKeepAttached(void);
+-
+-// Device JIT flags
+-typedef enum {
+-    JIT_FLAG_IS_IOS_26 = 1 << 0,
+-    JIT_FLAG_FORCE_MIRRORED = 1 << 1,
+-    JIT_FLAG_HAS_TXM = 1 << 2,
+-} JITFlags;
+-JITFlags DeviceGetJITFlags(BOOL refresh);
+-BOOL DeviceHasJITFlags(JITFlags flags);
+-
+ // Init functions
+-void init_bypassDyldLibValidation();
+ void init_hookFunctions();
+ void init_hookUIKitConstructor();
+ void init_setupMultiDir();
+ 
+-BOOL PLPatchMachOPlatformForFile(const char *path);
+-
+ UIViewController* currentVC();
+ void openLink(UIViewController* sender, NSURL* link);
+ void handle_fatal_exit(int code);
+diff --git a/Natives/utils.m b/Natives/utils.m
+index 0350f9c..a8fb44d 100644
+--- a/Natives/utils.m
++++ b/Natives/utils.m
+@@ -23,24 +23,6 @@ BOOL getEntitlementValue(NSString *key) {
+     return ![(__bridge id)value isKindOfClass:NSNumber.class] || [(__bridge id)value boolValue];
+ }
+ 
+-BOOL isJITEnabled(BOOL checkCSFlags) {
+-    if (!checkCSFlags && (getEntitlementValue(@"dynamic-codesigning") || isJailbroken)) {
+-        return YES;
+-    }
+-
+-    int flags;
+-    csops(getpid(), 0, &flags, sizeof(flags));
+-    if ((flags & CS_DEBUGGED) == 0) {
+-        return NO;
+-    }
+-    if (!DeviceHasJITFlags(JIT_FLAG_FORCE_MIRRORED | JIT_FLAG_HAS_TXM)) {
+-        // Device below iOS 26 or without TXM is sufficient at this point
+-        return YES;
+-    }
+-    // Device with iOS 26+ and TXM requires a debugger attached for JIT script to bypass TXM restrictions
+-    return JIT26IsLikelyDebuggerKeepAttached();
+-}
+-
+ void openLink(UIViewController* sender, NSURL* link) {
+     if (NSClassFromString(@"SFSafariViewController") == nil) {
+         NSData *data = [link.absoluteString dataUsingEncoding:NSUTF8StringEncoding];
+@@ -158,121 +140,3 @@ void setButtonPointerInteraction(UIButton *button) {
+         return [NSClassFromString(@"UIPointerStyle") styleWithEffect:[NSClassFromString(@"UIPointerHighlightEffect") effectWithPreview:preview] shape:proposedShape];
+     };
+ }
+-
+-__attribute__((noinline,optnone,naked))
+-void* JIT26CreateRegionLegacy(size_t len) {
+-    asm("brk #0x69 \n"
+-        "ret");
+-}
+-__attribute__((noinline,optnone,naked))
+-void* JIT26PrepareRegion(void *addr, size_t len) {
+-    asm("mov x16, #1 \n"
+-        "brk #0xf00d \n"
+-        "ret");
+-}
+-__attribute__((noinline,optnone,naked))
+-void BreakSendJITScript(char* script, size_t len) {
+-   asm("mov x16, #2 \n"
+-       "brk #0xf00d \n"
+-       "ret");
+-}
+-__attribute__((noinline,optnone,naked))
+-void JIT26SetDetachAfterFirstBr(BOOL value) {
+-   asm("mov x16, #3 \n"
+-       "brk #0xf00d \n"
+-       "ret");
+-}
+-__attribute__((noinline,optnone,naked))
+-void JIT26PrepareRegionForPatching(void *addr, size_t size) {
+-   asm("mov x16, #4 \n"
+-       "brk #0xf00d \n"
+-       "ret");
+-}
+-void JIT26SendJITScript(NSString* script) {
+-    NSCAssert(script, @"Script must not be nil");
+-    BreakSendJITScript((char*)script.UTF8String, script.length);
+-}
+-
+-BOOL JIT26IsLikelyDebuggerKeepAttached(void) {
+-    // getppid() always return launchd PID (1) unless debugger is actively attached
+-    return getppid() != 1;
+-}
+-
+-BOOL DeviceCanCreateRXMap(void) {
+-    // This is only guaranteed to be accurate when JIT is already enabled. Obviously this is only useful for vphone and similar internal environments where JIT is always enabled.
+-    uint32_t *map = mmap(NULL, getpagesize(), PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_SHARED, -1, 0);
+-    assert(map != MAP_FAILED);
+-    *map = 0xFFFFFFFF;
+-    int ret = mprotect(map, getpagesize(), PROT_READ | PROT_EXEC) | mprotect(map, getpagesize(), PROT_READ | PROT_EXEC);
+-    munmap(map, getpagesize());
+-    return ret == 0;
+-}
+-
+-BOOL DeviceHasTXMReal(void) {
+-    DIR *d = opendir("/private/preboot");
+-    if(!d) {
+-        // /private/preboot is not accessible in 27.0 and 26.6?, fallback to speculation
+-        NSUInteger (*MGGetSInt64Answer)(NSString *) = dlsym(RTLD_DEFAULT, "MGGetSInt64Answer");
+-        NSUInteger chipID = MGGetSInt64Answer(@"ChipID");
+-        switch(chipID) {
+-            case 0x8020: // A12
+-            case 0x8027: // A12X/Z
+-                return NO;
+-            case 0x8030: // A13
+-            case 0x8101: // A14
+-            case 0x8103: // M1
+-                if (@available(iOS 27.0, *)) return YES; return NO;
+-            default:
+-                if (@available(iOS 19.0, *)) return YES; return NO;
+-        }
+-    }
+-    // deterministically detect TXM for 17.0-26.5?
+-    struct dirent *dir;
+-    char txmPath[PATH_MAX];
+-    while ((dir = readdir(d)) != NULL) {
+-        if(strlen(dir->d_name) == 96) {
+-            snprintf(txmPath, sizeof(txmPath), "/private/preboot/%s/usr/standalone/firmware/FUD/Ap,TrustedExecutionMonitor.img4", dir->d_name);
+-            break;
+-        }
+-    }
+-    closedir(d);
+-    return access(txmPath, F_OK) == 0;
+-}
+-// Thin wrapper of DeviceHasJITFlags to respect overriden flag
+-__exported BOOL DeviceHasTXM(void) {
+-    return DeviceHasJITFlags(JIT_FLAG_HAS_TXM);
+-}
+-
+-JITFlags DeviceGetJITFlags(BOOL refresh) {
+-    static JITFlags cachedFlags = 0;
+-    static dispatch_once_t onceToken;
+-    if (refresh) onceToken = 0;
+-    dispatch_once(&onceToken, ^{
+-        const char *s = getenv("JIT_FLAGS");
+-        if (s) {
+-            if (s[0] == '0' && tolower(s[1]) == 'b') {
+-                cachedFlags = strtoul(s + 2, NULL, 2);
+-            } else {
+-                cachedFlags = strtoul(s, NULL, 0);
+-            }
+-            NSLog(@"[JIT] Using overridden JIT flags: 0x%X", cachedFlags);
+-            return;
+-        }
+-        
+-        if (@available(iOS 26.0, *)) {
+-            cachedFlags |= JIT_FLAG_IS_IOS_26;
+-            if (!DeviceCanCreateRXMap()) {
+-                cachedFlags |= JIT_FLAG_FORCE_MIRRORED;
+-            }
+-        }
+-        if (DeviceHasTXMReal()) {
+-            cachedFlags |= JIT_FLAG_HAS_TXM;
+-        }
+-        
+-        if (refresh) NSLog(@"[JIT] Using computed JIT flags: 0x%X", cachedFlags);
+-    });
+-    return cachedFlags;
+-}
+-BOOL DeviceHasJITFlags(JITFlags flags) {
+-    return (DeviceGetJITFlags(NO) & flags) == flags;
+-}
