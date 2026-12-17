@@ -20,6 +20,9 @@ def verify(path):
         assert json.loads(ipa.read(app + "fabric262.json"))["id"] == "fabric-loader-0.19.3-26.2"
         launcher = ipa.read(app + "AngelAuraAmethyst")
         assert b"-Xint" in launcher and b"-XX:-UseCompiler" in launcher
+        assert b"canDownloadResources" in launcher
+        assert b"checkAccessWithDialog:" not in launcher
+        assert b"Minecraft can't be legally installed" not in launcher
         for symbol in (b"JIT26", b"MirrorMappedCodeCache", b"enableJITWithAltKit", b"stikjit:",
                        b"sidejit-enable", b"invokeAfterJITEnabled", b"_ptrace", b"AltKit.framework"):
             assert symbol not in launcher, symbol
