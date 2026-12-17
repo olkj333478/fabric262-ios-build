@@ -2,7 +2,9 @@
 # Cross-compile the Zero VM only. The rest of the iOS class library comes from Amethyst.
 set -eo pipefail
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
-brew install make autoconf fontconfig
+command -v gmake || brew install make
+command -v autoconf || brew install autoconf
+test -f "$(brew --prefix fontconfig)/include/fontconfig/fontconfig.h"
 export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
 curl -fsSL --retry 3 https://github.com/openjdk-mobile/ios-tools/releases/download/libffi-build/libffi-ios.zip -o ffi.zip
 echo '4f39fd1d53fbd69d1bdbd915413077d130daa3f6792d1b3a03a690a9cbd4dea3  ffi.zip' | shasum -a 256 -c -
@@ -28,6 +30,7 @@ bash configure --openjdk-target=aarch64-apple-ios --with-conf-name=ios-zero \
   --with-freetype=bundled --enable-headless-only --disable-warnings-as-errors \
   --with-native-debug-symbols=none --with-jvm-variants=zero --with-jvm-features=-dtrace \
   --with-libffi-include="$PWD/../ffi/include/ffi" --with-libffi-lib="$PWD/../ffi"
+echo "::notice::Compiling HotSpot Zero"
 make CONF=ios-zero JOBS="$(sysctl -n hw.ncpu)" hotspot
 mkdir -p ../vm
 cp build/ios-zero/jdk/lib/zero/libjvm.dylib ../vm/

@@ -5,9 +5,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: fabric-zero-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   zero:
-    needs: launcher
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
