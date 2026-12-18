@@ -1,3 +1,30 @@
+diff --git a/src/main/cpp/gl/framebuffer.cpp b/src/main/cpp/gl/framebuffer.cpp
+index df4b096..3b6e632 100644
+--- a/src/main/cpp/gl/framebuffer.cpp
++++ b/src/main/cpp/gl/framebuffer.cpp
+@@ -3,6 +3,7 @@
+ //
+ 
+ #include "framebuffer.h"
++#include "../gles/loader.h"
+ #include "log.h"
+ #include "../config/settings.h"
+ #include "FSR1/FSR1.h"
+@@ -83,7 +84,13 @@ void glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget,
+ }
+ void glFramebufferTexture(GLenum target, GLenum attachment, GLuint texture, GLint level) {
+     update_attachment(target, attachment, GL_TEXTURE_2D, texture, level);
+-    GLES.glFramebufferTexture(target, attachment, texture, level);
++    // The launcher uses 2D color and depth targets. ANGLE exports the
++    // layered entry point even on ES 3.0, where it rejects the call.
++    if (g_gles_caps.major == 3 && g_gles_caps.minor < 2) {
++        GLES.glFramebufferTexture2D(target, attachment, GL_TEXTURE_2D, texture, level);
++    } else {
++        GLES.glFramebufferTexture(target, attachment, texture, level);
++    }
+ }
+ void glDrawBuffer(GLenum buffer) {
+     LOG()
 diff --git a/src/main/cpp/gl/getter.cpp b/src/main/cpp/gl/getter.cpp
 index 42478b7..13894e5 100644
 --- a/src/main/cpp/gl/getter.cpp
@@ -86,7 +113,7 @@ index e80fdf7..6a7929b 100644
 \ No newline at end of file
 +}
 diff --git a/src/main/cpp/gles/loader.cpp b/src/main/cpp/gles/loader.cpp
-index ce025e6..ed02c8b 100644
+index ce025e6..d7347b6 100644
 --- a/src/main/cpp/gles/loader.cpp
 +++ b/src/main/cpp/gles/loader.cpp
 @@ -3,6 +3,7 @@
@@ -113,3 +140,23 @@ index ce025e6..ed02c8b 100644
  #endif
  }
  
+@@ -183,7 +189,9 @@ void InitGLESCapabilities() {
+ 
+     LOG_I("%sDetected GL_EXT_multi_draw_indirect!", g_gles_caps.GL_EXT_multi_draw_indirect ? "" : "Not ")
+ 
+-    if (g_gles_caps.GL_EXT_buffer_storage) {
++    // Use the ordinary binding and upload paths on ANGLE ES 3.0.
++    const bool es30 = g_gles_caps.major == 3 && g_gles_caps.minor == 0;
++    if (!es30 && g_gles_caps.GL_EXT_buffer_storage) {
+         AppendExtension("GL_ARB_buffer_storage");
+     }
+ 
+@@ -200,7 +208,7 @@ void InitGLESCapabilities() {
+         AppendExtension("GL_ARB_compute_shader");
+     }
+ 
+-    if (global_settings.ext_direct_state_access) {
++    if (!es30 && global_settings.ext_direct_state_access) {
+         AppendExtension("GL_ARB_direct_state_access");
+         AppendExtension("GL_EXT_direct_state_access");
+     }
