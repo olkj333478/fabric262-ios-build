@@ -76,7 +76,9 @@
 int main(void) {
     @autoreleasepool {
         NSDictionary *fabric = @{@"id": @"fabric-loader-0.19.3-26.2"};
+        NSDictionary *olderFabric = @{@"id": @"fabric-loader-0.19.3-1.21.11"};
         NSString *mobile = @"libmobileglues.dylib";
+        assert([rendererForLaunch(@"auto", olderFabric) isEqual:mobile]);
         assert([rendererForLaunch(@"auto", fabric) isEqual:mobile]);
         assert([rendererForLaunch(nil, @{@"id": @"26.2"}) isEqual:mobile]);
         assert([rendererForLaunch(@"auto", @{@"inheritsFrom": @"26.2"}) isEqual:mobile]);

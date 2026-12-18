@@ -326,10 +326,10 @@ index abd83a5..d7c1710 100644
  	<string>Angel Aura Amethyst uses the microphone to enable support for voice chat mods.</string>
  	<key>UIApplicationSceneManifest</key>
 diff --git a/Natives/JavaLauncher.m b/Natives/JavaLauncher.m
-index abc38cb..7fe4765 100644
+index abc38cb..18ab7aa 100644
 --- a/Natives/JavaLauncher.m
 +++ b/Natives/JavaLauncher.m
-@@ -70,33 +70,17 @@ void init_loadCustomEnv() {
+@@ -70,33 +70,19 @@ void init_loadCustomEnv() {
      }
  }
  
@@ -366,14 +366,16 @@ index abc38cb..7fe4765 100644
 +    if (!preference.length) preference = @"auto";
 +    if ([preference isEqualToString:@"auto"] &&
 +        ([version isEqualToString:@"26.2"] || [version hasSuffix:@"-26.2"] ||
-+         [target[@"inheritsFrom"] isEqual:@"26.2"])) {
++         [target[@"inheritsFrom"] isEqual:@"26.2"] ||
++         [version isEqualToString:@"1.21.11"] || [version hasSuffix:@"-1.21.11"] ||
++         [target[@"inheritsFrom"] isEqual:@"1.21.11"])) {
 +        return @RENDERER_NAME_MOBILEGLUES;
      }
 +    return preference;
  }
  
  int launchJVM(NSString *username, id launchTarget, int width, int height, int minVersion) {
-@@ -105,73 +89,30 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+@@ -105,73 +91,30 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
      init_loadDefaultEnv();
      init_loadCustomEnv();
  
@@ -464,7 +466,7 @@ index abc38cb..7fe4765 100644
          setenv("RENDERER", renderer.UTF8String, 1);
          // Setup gameDir
          gameDir = [NSString stringWithFormat:@"%s/instances/%@/%@",
-@@ -179,31 +120,9 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+@@ -179,31 +122,9 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
              [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]]
              .stringByStandardizingPath;
      } else {
@@ -496,7 +498,7 @@ index abc38cb..7fe4765 100644
      setenv("JAVA_HOME", javaHome.UTF8String, 1);
      NSLog(@"[JavaLauncher] JAVA_HOME has been set to %@", javaHome);
  
-@@ -243,6 +162,10 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+@@ -243,6 +164,10 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
      margv[++margc] = [NSString stringWithFormat:@"-Duser.home=%s", getenv("AME_HOME")].UTF8String;
      margv[++margc] = [NSString stringWithFormat:@"-Duser.timezone=%@", NSTimeZone.localTimeZone.name].UTF8String;
      margv[++margc] = [NSString stringWithFormat:@"-DUIScreen.maximumFramesPerSecond=%d", (int)UIScreen.mainScreen.maximumFramesPerSecond].UTF8String;
@@ -507,7 +509,7 @@ index abc38cb..7fe4765 100644
      margv[++margc] = "-Dorg.lwjgl.glfw.checkThread0=false";
      margv[++margc] = "-Dorg.lwjgl.system.allocator=system";
      //margv[++margc] = "-Dorg.lwjgl.util.NoChecks=true";
-@@ -268,11 +191,6 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+@@ -268,11 +193,6 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
      margv[++margc] = "-XX:+UnlockExperimentalVMOptions";
      margv[++margc] = "-XX:+DisablePrimordialThreadGuardPages";
  
@@ -519,7 +521,7 @@ index abc38cb..7fe4765 100644
      // Disable Forge 1.16.x early progress window
      margv[++margc] = "-Dfml.earlyprogresswindow=false";
  
-@@ -351,11 +269,22 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+@@ -351,11 +271,22 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
  
      if ([launchTarget isKindOfClass:NSDictionary.class]) {
          for (NSString *arg in launchTarget[@"arguments"][@"jvm_processed"]) {
@@ -1264,7 +1266,7 @@ index 872a280..004f465 100644
              @"debug_ipad_ui": @(realUIIdiom == UIUserInterfaceIdiomPad),
              @"debug_auto_correction": @YES,
 diff --git a/Natives/PLProfiles.m b/Natives/PLProfiles.m
-index b2a29e2..03f570c 100644
+index b2a29e2..01a9d53 100644
 --- a/Natives/PLProfiles.m
 +++ b/Natives/PLProfiles.m
 @@ -14,7 +14,7 @@ static PLProfiles* current;
@@ -1276,27 +1278,47 @@ index b2a29e2..03f570c 100644
              }
          },
          @"selectedProfile": @"(Default)"
-@@ -63,6 +63,20 @@ static PLProfiles* current;
+@@ -63,9 +63,38 @@ static PLProfiles* current;
  - (id)initWithCurrentInstance {
      self = [super init];
      self.profilePath = [@(getenv("GAME_DIR")) stringByAppendingPathComponent:@"launcher_profiles.json"];
 +    NSFileManager *fm = NSFileManager.defaultManager;
 +    NSString *base = self.profilePath.stringByDeletingLastPathComponent;
-+    NSString *vid = @"fabric-loader-0.19.3-26.2";
-+    NSString *dir = [base stringByAppendingPathComponent:[@"versions" stringByAppendingPathComponent:vid]];
-+    NSString *target = [dir stringByAppendingPathComponent:[vid stringByAppendingPathExtension:@"json"]];
-+    NSError *err = nil;
-+    [fm createDirectoryAtPath:[base stringByAppendingPathComponent:@"mods"] withIntermediateDirectories:YES attributes:nil error:nil];
-+    if (![fm fileExistsAtPath:target]) {
-+        NSString *src = [NSBundle.mainBundle pathForResource:@"fabric262" ofType:@"json"];
++    NSDictionary *bundled = @{@"fabric-loader-0.19.3-26.2": @"fabric262",
++                              @"fabric-loader-0.19.3-1.21.11": @"fabric12111"};
++    for (NSString *vid in bundled) {
++        NSString *dir = [[base stringByAppendingPathComponent:@"versions"] stringByAppendingPathComponent:vid];
++        NSString *target = [dir stringByAppendingPathComponent:[vid stringByAppendingPathExtension:@"json"]];
++        if ([fm fileExistsAtPath:target]) continue;
++        NSString *src = [NSBundle.mainBundle pathForResource:bundled[vid] ofType:@"json"];
++        NSError *err = nil;
 +        if (!src || ![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:&err] ||
 +            ![fm copyItemAtPath:src toPath:target error:&err]) {
-+            NSLog(@"[Fabric262] Profile install failed: %@", err);
++            NSLog(@"[Fabric] Could not install %@ (%@)", vid, err);
 +        }
 +    }
++    for (NSString *folder in @[@"mods", @"fabric-1.21.11/mods"]) {
++        [fm createDirectoryAtPath:[base stringByAppendingPathComponent:folder]
++            withIntermediateDirectories:YES attributes:nil error:nil];
++    }
      self.profileDict = parseJSONFromFile(self.profilePath);
-     if (self.profileDict[@"NSErrorObject"]) {
-         self.profileDict = PLProfiles.defaultProfiles;
+-    if (self.profileDict[@"NSErrorObject"]) {
+-        self.profileDict = PLProfiles.defaultProfiles;
++    BOOL fresh = self.profileDict[@"NSErrorObject"] != nil;
++    if (fresh) self.profileDict = PLProfiles.defaultProfiles;
++    NSMutableDictionary *settings = self.profileDict;
++    if (![settings[@"installedFabric12111"] boolValue]) {
++        NSMutableDictionary *profiles = [self.profileDict[@"profiles"] mutableCopy];
++        NSString *name = @"Fabric 1.21.11";
++        if (!profiles[name]) {
++            profiles[name] = [@{@"name": name, @"lastVersionId": @"fabric-loader-0.19.3-1.21.11",
++                                @"gameDir": @"fabric-1.21.11", @"javaVersion": @"25"} mutableCopy];
++        }
++        self.profileDict[@"profiles"] = profiles;
++        settings[@"installedFabric12111"] = @YES;
+         [self save];
+     }
+ 
 diff --git a/Natives/input_bridge_v3.m b/Natives/input_bridge_v3.m
 index a79ffa8..0af4021 100644
 --- a/Natives/input_bridge_v3.m

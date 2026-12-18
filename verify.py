@@ -19,6 +19,9 @@ def verify(path):
         assert b"Zero VM" in vm and b"64-Bit Server VM" not in vm
         assert b"pthread_jit_write_protect_np" not in vm
         assert json.loads(ipa.read(app + "fabric262.json"))["id"] == "fabric-loader-0.19.3-26.2"
+        profile = json.loads(ipa.read(app + "fabric12111.json"))
+        assert profile["id"] == "fabric-loader-0.19.3-1.21.11" and profile["inheritsFrom"] == "1.21.11"
+        print("PASS: Fabric 1.21.11 and 26.2 packaged")
         launcher = ipa.read(app + "AngelAuraAmethyst")
         assert b"-Xint" in launcher and b"-XX:-UseCompiler" in launcher
         assert b"-Dorg.lwjgl.spvc.libname=%@/Frameworks/libspirv-cross-c-shared.0.dylib" in launcher
