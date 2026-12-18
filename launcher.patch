@@ -1,5 +1,5 @@
 diff --git a/Makefile b/Makefile
-index d50fe9c..e615261 100644
+index d50fe9c..f12ac30 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -105,9 +105,6 @@ $(error PLATFORM is not valid.)
@@ -12,7 +12,20 @@ index d50fe9c..e615261 100644
  AME_JRE25_DIR       ?= $(SOURCEDIR)/depends/java-25-openjdk
  
  # Function to use later for checking dependencies
-@@ -287,21 +284,12 @@ jre: native
+@@ -196,10 +193,11 @@ $(error You need to install JDK 8)
+ endif
+ endif
+ 
++ifneq ($(DEFER_SIGNING),1)
+ ifneq ($(call METHOD_DEPCHECK,ldid),1)
+ $(error You need to install ldid)
+ endif
+-
++endif
+ ifneq ($(call METHOD_DEPCHECK,curl --version),1)
+ $(error You need to install curl)
+ endif
+@@ -287,21 +285,12 @@ jre: native
  	echo '[Amethyst v$(VERSION)] jre - start'
  	mkdir -p $(SOURCEDIR)/depends
  	cd $(SOURCEDIR)/depends; \
@@ -34,6 +47,22 @@ index d50fe9c..e615261 100644
  	cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-25-openjdk/lib
  	echo '[Amethyst v$(VERSION)] jre - end'
  
+@@ -356,6 +345,7 @@ payload: native dep_mg java jre assets
+ 	if [ '$(SLIMMED_ONLY)' != '1' ]; then \
+ 		cp -R $(OUTPUTDIR)/java_runtimes $(OUTPUTDIR)/Payload/AngelAuraAmethyst.app; \
+ 	fi
++ifneq ($(DEFER_SIGNING),1)
+ 	ldid -S $(OUTPUTDIR)/Payload/AngelAuraAmethyst.app; \
+ 	if [ '$(TROLLSTORE_JIT_ENT)' == '1' ]; then \
+ 		ldid -S$(SOURCEDIR)/entitlements.trollstore.xml $(OUTPUTDIR)/Payload/AngelAuraAmethyst.app/AngelAuraAmethyst; \
+@@ -364,6 +354,7 @@ payload: native dep_mg java jre assets
+ 	else \
+ 		ldid -S$(SOURCEDIR)/entitlements.sideload.xml $(OUTPUTDIR)/Payload/AngelAuraAmethyst.app/AngelAuraAmethyst; \
+ 	fi
++endif
+ 	chmod -R 755 $(OUTPUTDIR)/Payload
+ 	if [ '$(PLATFORM)' != '2' ]; then \
+ 		$(call METHOD_MACHO,$(OUTPUTDIR)/Payload/AngelAuraAmethyst.app,$(call METHOD_CHANGE_PLAT,$(PLATFORM),$$file)); \
 diff --git a/Natives/CMakeLists.txt b/Natives/CMakeLists.txt
 index 08004e6..068561e 100644
 --- a/Natives/CMakeLists.txt
@@ -78,6 +107,27 @@ index 08004e6..068561e 100644
    "-framework CoreFoundation"
    "-framework CoreGraphics"
    "-framework CoreImage"
+diff --git a/Natives/DownloadProgressViewController.m b/Natives/DownloadProgressViewController.m
+index b96fd5c..ef5c11c 100644
+--- a/Natives/DownloadProgressViewController.m
++++ b/Natives/DownloadProgressViewController.m
+@@ -51,6 +51,7 @@ static void *TotalProgressObserverContext = &TotalProgressObserverContext;
+         UITableViewCell *cell = objc_getAssociatedObject(progress, @"cell");
+         if (!cell) return;
+         dispatch_async(dispatch_get_main_queue(), ^{
++            if (objc_getAssociatedObject(cell, @"progress") != progress) return;
+             cell.detailTextLabel.text = progress.localizedAdditionalDescription;
+             WFWorkflowProgressView *progressView = (id)cell.accessoryView;
+             progressView.fractionCompleted = progress.fractionCompleted;
+@@ -114,7 +115,7 @@ static void *TotalProgressObserverContext = &TotalProgressObserverContext;
+     [progressView transitionRunningLayerToVisible:!progress.finished animated:NO];
+ 
+     cell.textLabel.text = self.task.fileList[indexPath.row];
+-    cell.detailTextLabel.text = progress.localizedAdditionalDescription;
++    cell.detailTextLabel.text = progress.finished ? progress.localizedDescription : progress.localizedAdditionalDescription;
+     return cell;
+ }
+ 
 diff --git a/Natives/Info.plist b/Natives/Info.plist
 index abd83a5..d7c1710 100644
 --- a/Natives/Info.plist
@@ -97,7 +147,7 @@ index abd83a5..d7c1710 100644
  	<string>Angel Aura Amethyst uses the microphone to enable support for voice chat mods.</string>
  	<key>UIApplicationSceneManifest</key>
 diff --git a/Natives/JavaLauncher.m b/Natives/JavaLauncher.m
-index abc38cb..37df049 100644
+index abc38cb..1e2b8a5 100644
 --- a/Natives/JavaLauncher.m
 +++ b/Natives/JavaLauncher.m
 @@ -70,105 +70,31 @@ void init_loadCustomEnv() {
@@ -251,7 +301,18 @@ index abc38cb..37df049 100644
      setenv("JAVA_HOME", javaHome.UTF8String, 1);
      NSLog(@"[JavaLauncher] JAVA_HOME has been set to %@", javaHome);
  
-@@ -268,11 +172,6 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+@@ -243,6 +147,10 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+     margv[++margc] = [NSString stringWithFormat:@"-Duser.home=%s", getenv("AME_HOME")].UTF8String;
+     margv[++margc] = [NSString stringWithFormat:@"-Duser.timezone=%@", NSTimeZone.localTimeZone.name].UTF8String;
+     margv[++margc] = [NSString stringWithFormat:@"-DUIScreen.maximumFramesPerSecond=%d", (int)UIScreen.mainScreen.maximumFramesPerSecond].UTF8String;
++    // Use packaged iOS arm64 libraries. Desktop natives cannot load on iPadOS.
++    margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.spvc.libname=%@/Frameworks/libspirv-cross-c-shared.0.dylib", NSBundle.mainBundle.bundlePath].UTF8String;
++    margv[++margc] = [NSString stringWithFormat:@"-Djna.boot.library.path=%@/Frameworks", NSBundle.mainBundle.bundlePath].UTF8String;
++    margv[++margc] = "-Djna.nounpack=true";
+     margv[++margc] = "-Dorg.lwjgl.glfw.checkThread0=false";
+     margv[++margc] = "-Dorg.lwjgl.system.allocator=system";
+     //margv[++margc] = "-Dorg.lwjgl.util.NoChecks=true";
+@@ -268,11 +176,6 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
      margv[++margc] = "-XX:+UnlockExperimentalVMOptions";
      margv[++margc] = "-XX:+DisablePrimordialThreadGuardPages";
  
@@ -263,7 +324,7 @@ index abc38cb..37df049 100644
      // Disable Forge 1.16.x early progress window
      margv[++margc] = "-Dfml.earlyprogresswindow=false";
  
-@@ -351,11 +250,22 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+@@ -351,11 +254,22 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
  
      if ([launchTarget isKindOfClass:NSDictionary.class]) {
          for (NSString *arg in launchTarget[@"arguments"][@"jvm_processed"]) {
@@ -385,7 +446,7 @@ index e82c1af..16f068d 100644
 -
  @end
 diff --git a/Natives/LauncherNavigationController.m b/Natives/LauncherNavigationController.m
-index eee30d9..197ba74 100644
+index eee30d9..7f9b507 100644
 --- a/Natives/LauncherNavigationController.m
 +++ b/Natives/LauncherNavigationController.m
 @@ -1,7 +1,6 @@
@@ -412,23 +473,111 @@ index eee30d9..197ba74 100644
  }
  
  - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentAtURL:(NSURL *)url {
-@@ -308,6 +306,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
-         __weak LauncherNavigationController *weakSelf = self;
-         self.task.handleError = ^{
-             dispatch_async(dispatch_get_main_queue(), ^{
-+                weakSelf.progressViewMain.observedProgress = nil;
-                 [weakSelf setInteractionEnabled:YES forDownloading:YES];
-                 weakSelf.task = nil;
-                 weakSelf.progressVC = nil;
-@@ -315,6 +314,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
+@@ -303,30 +301,88 @@ static void *ProgressObserverContext = &ProgressObserverContext;
          };
-         [self.task downloadVersion:object];
+     }
+ 
+-    self.task = [MinecraftResourceDownloadTask new];
++    MinecraftResourceDownloadTask *task = [MinecraftResourceDownloadTask new];
++    self.task = task;
++    self.progressText.text = localize(@"launcher.mcl.checking", nil);
++    __weak LauncherNavigationController *weakSelf = self;
++    __weak MinecraftResourceDownloadTask *weakTask = task;
++    task.handleError = ^{
++        dispatch_async(dispatch_get_main_queue(), ^{
++            LauncherNavigationController *controller = weakSelf;
++            if (!controller.task || controller.task != weakTask) return;
++            controller.progressViewMain.observedProgress = nil;
++            controller.task = nil;
++            controller.progressVC = nil;
++            [controller setInteractionEnabled:YES forDownloading:YES];
++        });
++    };
+     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+-        __weak LauncherNavigationController *weakSelf = self;
+-        self.task.handleError = ^{
+-            dispatch_async(dispatch_get_main_queue(), ^{
+-                [weakSelf setInteractionEnabled:YES forDownloading:YES];
+-                weakSelf.task = nil;
+-                weakSelf.progressVC = nil;
+-            });
+-        };
+-        [self.task downloadVersion:object];
++        [task downloadVersion:object completion:^(MinecraftResourceDownloadTask *ready) {
++            [weakSelf finishVersionInstallation:ready];
++        }];
          dispatch_async(dispatch_get_main_queue(), ^{
-+            if (!self.task || self.task.progress.cancelled) return;
-             self.progressViewMain.observedProgress = self.task.progress;
-             [self.task.progress addObserver:self
-                 forKeyPath:@"fractionCompleted"
-@@ -358,6 +358,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
+-            self.progressViewMain.observedProgress = self.task.progress;
+-            [self.task.progress addObserver:self
+-                forKeyPath:@"fractionCompleted"
+-                options:NSKeyValueObservingOptionInitial
+-                context:ProgressObserverContext];
++            [weakSelf displayVersionProgress:task];
+         });
+     });
+ }
+ 
++- (void)displayVersionProgress:(MinecraftResourceDownloadTask *)task {
++    if (task != self.task || task.progress.cancelled) return;
++    self.progressViewMain.observedProgress = task.progress;
++    __weak LauncherNavigationController *weakSelf = self;
++    __block NSTimeInterval lastChange = NSProcessInfo.processInfo.systemUptime;
++    __block int64_t lastBytes = -1;
++    __block NSUInteger lastFiles = 0;
++    [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
++        LauncherNavigationController *controller = weakSelf;
++        if (controller.task != task || task.progress.cancelled) {
++            [timer invalidate];
++            return;
++        }
++        int64_t total = task.progress.totalUnitCount;
++        int64_t bytes = (int64_t)(total * task.progress.fractionCompleted);
++        NSUInteger count = task.verifiedFiles;
++        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
++        if (lastBytes != bytes || lastFiles != count) {
++            lastChange = now;
++            lastBytes = bytes;
++            lastFiles = count;
++        } else if (now - lastChange >= 90) {
++            [timer invalidate];
++            NSLog(@"[MCDL] Stalled after %lu/%lu files", (unsigned long)count, (unsigned long)task.fileList.count);
++            [task finishDownloadWithErrorString:localize(@"launcher.mcl.retry", nil)];
++            return;
++        }
++        task.textProgress.completedUnitCount = MAX(0, MIN(bytes, total - 1));
++        controller.progressText.text = [NSString stringWithFormat:localize(@"launcher.mcl.verified_count", nil),
++            (unsigned long)count, (unsigned long)task.fileList.count];
++    }];
++}
++
++- (void)finishVersionInstallation:(MinecraftResourceDownloadTask *)task {
++    if (task != self.task || task.progress.cancelled) return;
++    NSDictionary *metadata = task.metadata;
++    UINavigationController *details = self.progressVC;
++    self.progressViewMain.observedProgress = nil;
++    self.progressVC = nil;
++    self.task = nil;
++    [self setInteractionEnabled:YES forDownloading:YES];
++    localVersionList = remoteVersionList = nil;
++    void (^launch)(void) = ^{
++        NSLog(@"[MCDL] Launching verified version %@", metadata[@"id"]);
++        UIKit_launchMinecraftSurfaceVC(self.view.window, metadata);
++    };
++    if (details.presentingViewController && !details.isBeingDismissed) {
++        [details dismissViewControllerAnimated:NO completion:launch];
++    } else {
++        launch();
++    }
++}
++
+ - (void)performInstallOrShowDetails:(id)sender {
+     BOOL usesBarButtonItem = [sender isKindOfClass:UIBarButtonItem.class];
+     if (self.task) {
++        if (!self.progressViewMain.observedProgress) return;
+         if (!self.progressVC) {
+             UIViewController *vc = [[DownloadProgressViewController alloc] initWithTask:self.task];
+             self.progressVC = [[UINavigationController alloc] initWithRootViewController:vc];
+@@ -358,6 +414,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
      }
  
      // Calculate download speed and ETA
@@ -436,7 +585,7 @@ index eee30d9..197ba74 100644
      static CGFloat lastMsTime;
      static NSUInteger lastSecTime, lastCompletedUnitCount;
      NSProgress *progress = self.task.textProgress;
-@@ -369,13 +370,14 @@ static void *ProgressObserverContext = &ProgressObserverContext;
+@@ -369,27 +426,23 @@ static void *ProgressObserverContext = &ProgressObserverContext;
          CGFloat currentTime = tv.tv_sec + tv.tv_usec / 1000000.0;
          NSInteger throughput = (completedUnitCount - lastCompletedUnitCount) / (currentTime - lastMsTime);
          progress.throughput = @(throughput);
@@ -452,20 +601,24 @@ index eee30d9..197ba74 100644
          self.progressText.text = progress.localizedAdditionalDescription;
  
          if (!progress.finished) return;
-@@ -383,10 +385,8 @@ static void *ProgressObserverContext = &ProgressObserverContext;
+         [self.progressVC dismissModalViewControllerAnimated:NO];
  
          self.progressViewMain.observedProgress = nil;
-         if (self.task.metadata) {
+-        if (self.task.metadata) {
 -            __block NSDictionary *metadata = self.task.metadata;
 -            [self invokeAfterJITEnabled:^{
 -                UIKit_launchMinecraftSurfaceVC(self.view.window, metadata);
 -            }];
-+            localVersionList = remoteVersionList = nil;
-+            UIKit_launchMinecraftSurfaceVC(self.view.window, self.task.metadata);
-         } else {
-             [self reloadProfileList];
-         }
-@@ -422,59 +422,6 @@ static void *ProgressObserverContext = &ProgressObserverContext;
+-        } else {
+-            [self reloadProfileList];
+-        }
++        // Only modpack imports still use this observer.
++        self.progressVC = nil;
++        [self reloadProfileList];
+         self.task = nil;
+         [self setInteractionEnabled:YES forDownloading:YES];
+     });
+@@ -422,59 +475,6 @@ static void *ProgressObserverContext = &ProgressObserverContext;
      });
  }
  
@@ -607,15 +760,35 @@ index af5957f..6b56331 100644
          ]
      ];
  
+diff --git a/Natives/MinecraftResourceDownloadTask.h b/Natives/MinecraftResourceDownloadTask.h
+index 7b73fbe..ef4ae55 100644
+--- a/Natives/MinecraftResourceDownloadTask.h
++++ b/Natives/MinecraftResourceDownloadTask.h
+@@ -7,11 +7,12 @@
+ @property NSMutableArray *fileList, *progressList;
+ @property NSMutableDictionary* metadata;
+ @property(nonatomic, copy) void(^handleError)(void);
++@property(atomic, readonly) NSUInteger verifiedFiles;
+ 
+ - (NSURLSessionDownloadTask *)createDownloadTask:(NSString *)url size:(NSUInteger)size sha:(NSString *)sha altName:(NSString *)altName toPath:(NSString *)path;
+ - (void)finishDownloadWithErrorString:(NSString *)error;
+ 
+-- (void)downloadVersion:(NSDictionary *)version;
++- (void)downloadVersion:(NSDictionary *)version completion:(void (^)(MinecraftResourceDownloadTask *))completion;
+ - (void)downloadModpackFromAPI:(ModpackAPI *)api detail:(NSDictionary *)modDetail atIndex:(NSUInteger)selectedVersion;
+ 
+ @end
 diff --git a/Natives/MinecraftResourceDownloadTask.m b/Natives/MinecraftResourceDownloadTask.m
-index ee1f40f..b8c4a94 100644
+index ee1f40f..6e00b7a 100644
 --- a/Natives/MinecraftResourceDownloadTask.m
 +++ b/Natives/MinecraftResourceDownloadTask.m
-@@ -12,8 +12,16 @@
+@@ -12,15 +12,33 @@
  
  @interface MinecraftResourceDownloadTask ()
  @property AFURLSessionManager* manager;
 +@property(nonatomic, strong) dispatch_group_t installation;
++@property(atomic, readwrite) NSUInteger verifiedFiles;
++- (NSProgress *)addDownloadTaskToProgress:(NSURLSessionDownloadTask *)task size:(NSInteger)size;
 +- (BOOL)canDownloadResources;
  @end
  
@@ -625,10 +798,26 @@ index ee1f40f..b8c4a94 100644
 +    return code >= 200 && code < 300;
 +}
 +
++// Compressed JSON responses may never report an expected length.
++static void markVerifiedProgress(NSProgress *progress) {
++    if (progress.finished) return;
++    int64_t bytes = MAX(1, progress.completedUnitCount);
++    progress.totalUnitCount = bytes;
++    progress.completedUnitCount = bytes;
++}
++
  @implementation MinecraftResourceDownloadTask
  
  - (instancetype)init {
-@@ -35,21 +43,25 @@
+     self = [super init];
+     // TODO: implement background download
+     NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration defaultSessionConfiguration];
+-    configuration.timeoutIntervalForRequest = 86400;
++    configuration.timeoutIntervalForRequest = 45;
+     //backgroundSessionConfigurationWithIdentifier:@"net.kdt.pojavlauncher.downloadtask"];
+     self.manager = [[AFURLSessionManager alloc] initWithSessionConfiguration:configuration];
+     self.fileList = [NSMutableArray new];
+@@ -35,21 +53,26 @@
      if (fileExists && [self checkSHA:sha forFile:path altName:altName]) {
          if (success) success();
          return nil;
@@ -651,6 +840,7 @@ index ee1f40f..b8c4a94 100644
 +    }
 +    NSURLRequest *request = [NSURLRequest requestWithURL:source];
 +    dispatch_group_t installation = self.installation;
++    __block NSProgress *fileProgress;
 +    NSURLSessionDownloadTask *task = [self.manager downloadTaskWithRequest:request progress:nil
      destination:^NSURL * _Nonnull(NSURL * _Nonnull targetPath, NSURLResponse * _Nonnull response) {
          NSLog(@"[MCDL] Downloading %@", name);
@@ -663,7 +853,7 @@ index ee1f40f..b8c4a94 100644
          [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
          [NSFileManager.defaultManager removeItemAtPath:path error:nil];
          return [NSURL fileURLWithPath:path];
-@@ -58,17 +70,24 @@
+@@ -58,17 +81,28 @@
              // Ignore any further errors
          } else if (error != nil) {
              [self finishDownloadWithError:error file:name];
@@ -674,6 +864,10 @@ index ee1f40f..b8c4a94 100644
              [self finishDownloadWithErrorString:[NSString stringWithFormat:@"Failed to verify file %@: SHA1 mismatch", path.lastPathComponent]];
          } else {
 -            progress.totalUnitCount = progress.completedUnitCount;
++            markVerifiedProgress(fileProgress);
++            @synchronized (self) {
++                self.verifiedFiles++;
++            }
              if (success) success();
          }
 +        // Callbacks can enqueue more files, so leave only after they return.
@@ -681,16 +875,26 @@ index ee1f40f..b8c4a94 100644
      }];
  
 -    if (size && task) {
+-        [self addDownloadTaskToProgress:task size:size];
 +    if (task) {
 +        if (installation) dispatch_group_enter(installation);
-         [self addDownloadTaskToProgress:task size:size];
++        fileProgress = [self addDownloadTaskToProgress:task size:size];
          [self.fileList addObject:name];
 +    } else {
 +        [self finishDownloadWithErrorString:[NSString stringWithFormat:localize(@"launcher.mcl.missing_url", nil), name]];
      }
  
      return task;
-@@ -86,9 +105,9 @@
+@@ -78,7 +112,7 @@
+     return [self createDownloadTask:url size:size sha:sha altName:altName toPath:path success:nil];
+ }
+ 
+-- (void)addDownloadTaskToProgress:(NSURLSessionDownloadTask *)task size:(NSInteger)size {
++- (NSProgress *)addDownloadTaskToProgress:(NSURLSessionDownloadTask *)task size:(NSInteger)size {
+     NSProgress *progress = [self.manager downloadProgressForTask:task];
+     NSUInteger fileSize = size>0 ? size : 1;
+     progress.kind = NSProgressKindFile;
+@@ -86,9 +120,10 @@
          progress.totalUnitCount = fileSize;
      }
      [self.progressList addObject:progress];
@@ -698,12 +902,34 @@ index ee1f40f..b8c4a94 100644
      self.progress.totalUnitCount += fileSize;
      self.textProgress.totalUnitCount = self.progress.totalUnitCount;
 +    [self.progress addChild:progress withPendingUnitCount:fileSize];
++    return progress;
  }
  
  - (void)downloadVersionMetadata:(NSDictionary *)version success:(void (^)())success {
-@@ -241,26 +260,25 @@
+@@ -202,6 +237,7 @@
  
- - (void)downloadVersion:(NSDictionary *)version {
+ - (NSArray *)downloadClientAssets {
+     NSMutableArray *tasks = [NSMutableArray new];
++    NSMutableSet *scheduled = [NSMutableSet set];
+     NSDictionary *assets = self.metadata[@"assetIndexObj"];
+     if (!assets) {
+         return @[];
+@@ -229,6 +265,9 @@
+         }
+ 
+         NSString *url = [NSString stringWithFormat:@"https://resources.download.minecraft.net/%@", pathname];
++        // Different asset names may resolve to the same content-addressed file.
++        if ([scheduled containsObject:path]) continue;
++        [scheduled addObject:path];
+         NSURLSessionDownloadTask *task = [self createDownloadTask:url size:size sha:hash altName:name toPath:path success:nil];
+         if (task) {
+             [tasks addObject:task];
+@@ -239,28 +278,32 @@
+     return tasks;
+ }
+ 
+-- (void)downloadVersion:(NSDictionary *)version {
++- (void)downloadVersion:(NSDictionary *)version completion:(void (^)(MinecraftResourceDownloadTask *))completion {
      [self prepareForDownload];
 +    self.installation = dispatch_group_create();
      [self downloadVersionMetadata:version success:^{
@@ -729,25 +955,33 @@ index ee1f40f..b8c4a94 100644
 -            [self.metadata removeObjectForKey:@"assetIndexObj"];
          }];
      }];
-+    // Keep the initial unit pending until all files, including unsized Fabric
-+    // libraries, have been moved and verified. Also covers a fully cached run.
++    // Completion is independent of URLSession byte estimates and progress KVO.
++    // Nested downloads enter the group before their parent's callback leaves.
 +    dispatch_group_notify(self.installation, dispatch_get_main_queue(), ^{
 +        if (self.progress.cancelled) return;
-+        self.textProgress.totalUnitCount = self.progress.totalUnitCount;
-+        self.progress.completedUnitCount = self.progress.totalUnitCount;
++        if (!self.metadata || self.verifiedFiles != self.fileList.count) {
++            [self finishDownloadWithErrorString:localize(@"launcher.mcl.retry", nil)];
++            return;
++        }
++        NSLog(@"[MCDL] Installation ready (%lu verified downloads)", (unsigned long)self.verifiedFiles);
++        [self.manager invalidateSessionCancelingTasks:NO resetSession:NO];
++        completion(self);
 +    });
  }
  
  #pragma mark - Modpack installation
-@@ -300,6 +318,7 @@
+@@ -300,8 +343,9 @@
  }
  
  - (void)finishDownloadWithErrorString:(NSString *)error {
 +    if (self.progress.cancelled) return;
      [self.progress cancel];
-     [self.manager invalidateSessionCancelingTasks:YES resetSession:YES];
+-    [self.manager invalidateSessionCancelingTasks:YES resetSession:YES];
++    [self.manager invalidateSessionCancelingTasks:YES resetSession:NO];
      showDialog(localize(@"Error", nil), error);
-@@ -312,17 +331,14 @@
+     self.handleError();
+ }
+@@ -312,17 +356,14 @@
      [self finishDownloadWithErrorString:errorStr];
  }
  
@@ -1084,18 +1318,22 @@ index 7039e76..d668991 100644
      };
      rebind_symbols(rebindings, sizeof(rebindings)/sizeof(struct rebinding));
 diff --git a/Natives/resources/en.lproj/Localizable.strings b/Natives/resources/en.lproj/Localizable.strings
-index 9541a1f..bfb8b27 100644
+index 9541a1f..b865488 100644
 --- a/Natives/resources/en.lproj/Localizable.strings
 +++ b/Natives/resources/en.lproj/Localizable.strings
-@@ -72,6 +72,7 @@
+@@ -71,7 +71,11 @@
+ "java.error.missing_main_class" = "%@ is missing main class attribute. If this is a mod, put it into the “mods” folder of your selected instance.";
  "java.error.missing_runtime" = "%@ requires Java %d or later to run. Please install it first and specify it in Manage Runtimes.";
  
++"launcher.mcl.checking" = "Checking game files…";
++"launcher.mcl.verified_count" = "Verified %lu of %lu files";
++"launcher.mcl.retry" = "The download stalled. Check your connection and press Play again. Verified files will be reused.";
  "launcher.mcl.downloading_file" = "Downloading %@";
 +"launcher.mcl.missing_url" = "No download link is available for %@. Check your connection and restart the launcher.";
  "launcher.mcl.error_download" = "Failed to download %@: %@";
  
  "launcher.menu.custom_controls" = "Custom controls";
-@@ -112,8 +113,8 @@
+@@ -112,8 +116,8 @@
  "login.warn.title.demomode" = "Your account is Demo";
  "login.warn.message.demomode" = "As a replacement to offline and local mode, demo mode will allow you to sign into a Microsoft account that does not own the game and play the Java Edition trial, introduced in 1.3.1 and newer versions. Older versions contain the full game, as the official launcher does not place these restrictions. See our website to learn more about this transition from offline mode.";
  
@@ -1107,18 +1345,22 @@ index 9541a1f..bfb8b27 100644
  "login.msa.error.xsts.noxboxacc" = "An Xbox profile is not registered for this Microsoft account. Please make sure that you have made an Xbox profile.\nError code: 2148916233";
  "login.msa.error.xsts.noxbox" = "Xbox Live is currently unavailable in your country.\nError code: 2148916235";
 diff --git a/Natives/resources/ru.lproj/Localizable.strings b/Natives/resources/ru.lproj/Localizable.strings
-index 3934e87..37be884 100644
+index 3934e87..8ddfc85 100644
 --- a/Natives/resources/ru.lproj/Localizable.strings
 +++ b/Natives/resources/ru.lproj/Localizable.strings
-@@ -61,6 +61,7 @@
+@@ -60,7 +60,11 @@
+ 
  "init.migrateDir" = "Новое расположение Amethyst: %@. Все существующие данные также были перемещены.";
  
++"launcher.mcl.checking" = "Проверяем файлы игры…";
++"launcher.mcl.verified_count" = "Проверено файлов %lu из %lu";
++"launcher.mcl.retry" = "Загрузка остановилась. Проверьте соединение и снова нажмите «Играть». Уже проверенные файлы сохранятся.";
  "launcher.mcl.downloading_file" = "Загрузка %@";
 +"launcher.mcl.missing_url" = "Не удалось получить ссылку для загрузки файла %@. Проверьте подключение к интернету и перезапустите лаунчер.";
  "launcher.mcl.error_download" = "Не удалось загрузить %@: %@";
  
  "launcher.menu.custom_controls" = "Пользовательское управление";
-@@ -97,8 +98,8 @@
+@@ -97,8 +101,8 @@
  "login.warn.title.demomode" = "Демонстрационный режим";
  "login.warn.message.demomode" = "В качестве замены локальному и офлайн-режиму, демонстрационный режим позволяет использовать учётную запись Microsoft для пробной игры в Java Edition 1.3.1 и выше без необходимости покупать лицензию. Более старые версии не содержат проверки лицензии и полностью доступны в любом режиме, поскольку официальный лаунчер не накладывает на них ограничений. Более подробно об этом можно узнать на нашем сайте.";
  

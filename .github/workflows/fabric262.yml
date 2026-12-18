@@ -60,7 +60,7 @@ jobs:
         id: cache
         with:
           path: launcher.tar
-          key: amethyst-f98c413-java25-v1-${{ hashFiles('launcher.patch', 'launcher.sh', 'profile.py') }}
+          key: amethyst-f98c413-java25-v1-${{ hashFiles('launcher.patch', 'launcher.sh', 'profile.py', 'DownloadTests.m', 'bindings.sh') }}
       - uses: actions/checkout@v4
         if: steps.cache.outputs.cache-hit != 'true'
         with:
@@ -86,7 +86,7 @@ jobs:
 
   package:
     needs: [zero, launcher]
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

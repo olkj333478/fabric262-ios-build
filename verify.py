@@ -1,5 +1,6 @@
 """Reject an incomplete payload, an unexpected JVM or remaining JIT activation code."""
 from pathlib import Path
+import io
 import json
 import sys
 import zipfile
@@ -20,7 +21,20 @@ def verify(path):
         assert json.loads(ipa.read(app + "fabric262.json"))["id"] == "fabric-loader-0.19.3-26.2"
         launcher = ipa.read(app + "AngelAuraAmethyst")
         assert b"-Xint" in launcher and b"-XX:-UseCompiler" in launcher
+        assert b"-Dorg.lwjgl.spvc.libname=%@/Frameworks/libspirv-cross-c-shared.0.dylib" in launcher
+        assert b"-Djna.boot.library.path=%@/Frameworks" in launcher and b"-Djna.nounpack=true" in launcher
+        with zipfile.ZipFile(io.BytesIO(ipa.read(app + "libs/lwjgl.jar"))) as lwjgl:
+            for name in ("Spvc", "Spvc$Functions"):
+                cls = lwjgl.read("org/lwjgl/util/spvc/" + name + ".class")
+                assert cls.startswith(bytes.fromhex("cafebabe"))
+            assert b"org.lwjgl.spvc.libname" in lwjgl.read("org/lwjgl/system/Configuration.class")
+        for lib, symbol in [("libspirv-cross-c-shared.0.dylib", b"_spvc_get_version"),
+                            ("libjnidispatch.dylib", b"_Java_com_sun_jna_Native_getNativeVersion")]:
+            assert symbol in ipa.read(app + "Frameworks/" + lib)
+        print("PASS: packaged LWJGL SPVC, SPIRV-Cross, JNA and launch options")
         assert b"canDownloadResources" in launcher
+        assert b"finishVersionInstallation:" in launcher
+        assert b"downloadVersion:completion:" in launcher
         assert b"checkAccessWithDialog:" not in launcher
         assert b"Minecraft can't be legally installed" not in launcher
         for symbol in (b"JIT26", b"MirrorMappedCodeCache", b"enableJITWithAltKit", b"stikjit:",
