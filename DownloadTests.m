@@ -74,6 +74,11 @@
 
 int main(void) {
     @autoreleasepool {
+        assert(isTransientDownloadError([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil]));
+        assert(isTransientDownloadError([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorNetworkConnectionLost userInfo:nil]));
+        assert(!isTransientDownloadError([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCancelled userInfo:nil]));
+        assert(!isTransientDownloadError([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorBadServerResponse userInfo:nil]));
+        assert(!isTransientDownloadError(nil));
         for (NSNumber *size in @[@(-1), @0, @2000]) {
             NSProgress *progress = [NSProgress progressWithTotalUnitCount:size.longLongValue];
             progress.completedUnitCount = 10;
@@ -98,7 +103,7 @@ int main(void) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             assert(cached.launched == 1 && fresh.launched == 1);
             assert(cancelled.launched == 0 && missing.launched == 0 && missing.failed);
-            puts("PASS: unknown lengths, nested downloads, cached launch, cancellation, missing verification");
+            puts("PASS: retry classification, unknown lengths, nested downloads, cached launch, cancellation, missing verification");
             exit(0);
         });
     }

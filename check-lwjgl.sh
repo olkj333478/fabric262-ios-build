@@ -24,9 +24,10 @@ echo "$(awk '{print $1;exit}' "$tmp/spvc.sha1")  $tmp/spvc.jar" | sha1sum -c -
 (
   cd app
   git apply --include='JavaApp/*' ../launcher.patch
+  python3 ../lwjgl.py
   cd JavaApp
   "$JAVA_HOME_8_X64/bin/javac" -XDignore.symbol.file -cp 'libs/lwjgl/*:libs/others/*' \
-      -sourcepath src/lwjgl:src/launcher -d "$tmp" src/lwjgl/org/lwjgl/glfw/*.java
+      -sourcepath src/lwjgl:src/launcher -d "$tmp" $(find src/lwjgl/org/lwjgl -name "*.java" ! -path "*/input/*")
 )
 javac -d "$tmp" LwjglCheck.java
 java -cp "$tmp:$tmp/spvc.jar:app/JavaApp/libs/lwjgl/*:app/JavaApp/libs/others/*" LwjglCheck "$tmp/client.jar"

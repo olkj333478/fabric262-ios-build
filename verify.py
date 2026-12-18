@@ -28,6 +28,20 @@ def verify(path):
                 cls = lwjgl.read("org/lwjgl/util/spvc/" + name + ".class")
                 assert cls.startswith(bytes.fromhex("cafebabe"))
             assert b"org.lwjgl.spvc.libname" in lwjgl.read("org/lwjgl/system/Configuration.class")
+            glfw = lwjgl.read("org/lwjgl/glfw/GLFW.class")
+            for method in (b"glfwPlatformSupported", b"glfwGetMonitorName", b"glfwSetPreeditCursorRectangle",
+                           b"glfwSetIMEStatusCallback", b"glfwSetPreeditCallback"):
+                assert method in glfw, method
+            for name in ("glfw/GLFWIMEStatusCallback", "glfw/GLFWPreeditCallback", "openal/SOFTSystemEventProc"):
+                for suffix in ("", "I", "$Container"):
+                    assert lwjgl.getinfo("org/lwjgl/" + name + suffix + ".class").file_size > 0
+            assert b"nstbir_resize_uint8_linear" in lwjgl.read("org/lwjgl/stb/STBImageResize.class")
+            assert b"alcEventControlSOFT" in lwjgl.read("org/lwjgl/openal/SOFTSystemEvents.class")
+            assert b"(Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;I)I" in lwjgl.read("org/lwjgl/util/tinyfd/TinyFileDialogs.class")
+        bridge = ipa.read(app + "Frameworks/libame26.dylib")
+        assert b"_Java_org_lwjgl_stb_STBImageResize_nstbir_1resize_1uint8_1linear" in bridge
+        assert b"_Java_org_lwjgl_openal_SOFTSystemEvents_setEvents" in bridge
+        print("PASS: packaged GLFW, OpenAL, image resize and dialog bindings")
         for lib, symbol in [("libspirv-cross-c-shared.0.dylib", b"_spvc_get_version"),
                             ("libjnidispatch.dylib", b"_Java_com_sun_jna_Native_getNativeVersion")]:
             assert symbol in ipa.read(app + "Frameworks/" + lib)

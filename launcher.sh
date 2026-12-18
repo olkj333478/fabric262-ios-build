@@ -5,7 +5,7 @@ git apply --check ../launcher.patch
 git apply ../launcher.patch
 # Test the production completion code with simulated transfers on the macOS host.
 installer=Natives/MinecraftResourceDownloadTask.m
-sed -n '/^static void markVerifiedProgress(/,/^}/p' "$installer" > "$RUNNER_TEMP/progress.inc"
+sed -n '/^static BOOL isTransientDownloadError(/,/^}/p; /^static void markVerifiedProgress(/,/^}/p' "$installer" > "$RUNNER_TEMP/progress.inc"
 sed -n '/^- (void)downloadVersion:/,/^}/p' "$installer" > "$RUNNER_TEMP/download.inc"
 xcrun --sdk macosx clang -fobjc-arc -framework Foundation -I"$RUNNER_TEMP" ../DownloadTests.m -o "$RUNNER_TEMP/download-tests"
 "$RUNNER_TEMP/download-tests"
@@ -13,6 +13,7 @@ rm Natives/resources/UniversalJIT26{,Extension}.js
 rm -r Natives/resources/Frameworks/{AltKit,CAltKit}.framework
 python3 ../profile.py
 test "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" -ge 26
+python3 ../lwjgl.py
 bash ../bindings.sh
 export CMAKE_POLICY_VERSION_MINIMUM=3.5
 mkdir -p depends

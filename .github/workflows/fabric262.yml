@@ -83,7 +83,7 @@ jobs:
         id: cache
         with:
           path: launcher.tar
-          key: amethyst-f98c413-java25-v1-${{ hashFiles('launcher.patch', 'launcher.sh', 'profile.py', 'DownloadTests.m', 'bindings.sh') }}
+          key: amethyst-f98c413-java25-v1-${{ hashFiles('launcher.patch', 'launcher.sh', 'profile.py', 'DownloadTests.m', 'bindings.sh', 'lwjgl.py', 'ame26.c') }}
       - uses: actions/checkout@v4
         if: steps.cache.outputs.cache-hit != 'true'
         with:

@@ -50,3 +50,12 @@ xcrun --sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot "$(xcrun --sdk 
 xcrun vtool -show-build "$out" | grep -E 'platform +IOS$'
 nm -arch arm64 -gU "$out" > jna.exports
 grep ' _Java_com_sun_jna_Native_getNativeVersion$' jna.exports
+
+stb=https://raw.githubusercontent.com/nothings/stb/904aa67e1e2d1dec92959df63e700b166d5c1022
+fetch "$stb/stb_image_resize2.h" stb_image_resize2.h
+test "$(git hash-object stb_image_resize2.h)" = 079897658d44f9b50820a4879941ac5e6cc638c2
+fetch "$stb/LICENSE" "$licenses/stb.txt"
+xcrun --sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+  -dynamiclib -O2 -I. -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" \
+  "$GITHUB_WORKSPACE/ame26.c" -install_name @rpath/libame26.dylib -o "$fw/libame26.dylib"
+xcrun vtool -show-build "$fw/libame26.dylib" | grep -E 'platform +IOS$'

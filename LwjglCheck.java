@@ -58,8 +58,8 @@ public class LwjglCheck {
         for (String m : missing) System.out.println("Missing: " + m);
         if (!glfw.contains("glfwPlatformSupported(I)Z") || !glfw.contains("glfwInit()Z"))
             throw new AssertionError("Expected 26.2 initialization calls not found");
-        if (missing.stream().anyMatch(s -> s.startsWith(GLFW + ".")))
-            throw new AssertionError("Unresolved GLFW calls");
+        if (missing.stream().anyMatch(s -> !s.startsWith("org/lwjgl/vulkan/")))
+            throw new AssertionError("Unresolved LWJGL calls outside the experimental Vulkan backend");
         System.out.println("PASS: all direct GLFW calls resolve, including glfwPlatformSupported(I)Z");
     }
 }

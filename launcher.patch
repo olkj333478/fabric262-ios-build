@@ -1,3 +1,182 @@
+diff --git a/JavaApp/src/lwjgl/org/lwjgl/glfw/GLFW.java b/JavaApp/src/lwjgl/org/lwjgl/glfw/GLFW.java
+index 859247e..c5a908c 100644
+--- a/JavaApp/src/lwjgl/org/lwjgl/glfw/GLFW.java
++++ b/JavaApp/src/lwjgl/org/lwjgl/glfw/GLFW.java
+@@ -627,6 +627,32 @@ public class GLFW
+         return win;
+     }
+ 
++    // UIKit manages marked text. Keep the GLFW callback registrations on
++    // their window without double-delivering the committed character stream.
++    public static GLFWIMEStatusCallback glfwSetIMEStatusCallback(long window, @Nullable GLFWIMEStatusCallbackI cb) {
++        GLFWWindowProperties win = internalGetWindow(window);
++        GLFWIMEStatusCallback previous = win.imeStatus;
++        win.imeStatus = cb == null ? null : GLFWIMEStatusCallback.create(cb);
++        return previous;
++    }
++
++    public static GLFWPreeditCallback glfwSetPreeditCallback(long window, @Nullable GLFWPreeditCallbackI cb) {
++        GLFWWindowProperties win = internalGetWindow(window);
++        GLFWPreeditCallback previous = win.preedit;
++        win.preedit = cb == null ? null : GLFWPreeditCallback.create(cb);
++        return previous;
++    }
++
++    public static void glfwSetPreeditCursorRectangle(long window, int x, int y, int width, int height) {
++        // iPadOS places its candidate UI relative to the focused text field.
++        // Retain the requested rectangle in the bridge's window coordinates.
++        int[] rect = internalGetWindow(window).preeditRect;
++        rect[0] = x;
++        rect[1] = y;
++        rect[2] = width;
++        rect[3] = height;
++    }
++
+     // Generated stub callback methods
+     public static GLFWCharCallback glfwSetCharCallback(@NativeType("GLFWwindow *") long window, @Nullable @NativeType("GLFWcharfun") GLFWCharCallbackI cbfun) {
+         GLFWCharCallback lastCallback = mGLFWCharCallback;
+@@ -787,6 +813,8 @@ public class GLFW
+         return lastCallback;
+     }
+ 
++    public static final int GLFW_IME = 0x33007;
++
+     static boolean isGLFWReady;
+     public static boolean glfwInit() {
+         if (!isGLFWReady) {
+@@ -805,6 +833,12 @@ public class GLFW
+ 
+     public static void glfwInitHint(int hint, int value) { }
+ 
++    // GLX queries this before glfwInit. The iOS bridge exposes one virtual
++    // platform and must not advertise desktop backends it cannot switch to.
++    public static boolean glfwPlatformSupported(int platform) {
++        return platform == glfwGetPlatform();
++    }
++
+     public static int glfwGetPlatform() {
+         return GLFW_PLATFORM_X11;
+     }
+@@ -833,10 +867,15 @@ public class GLFW
+     @NativeType("GLFWmonitor **")
+     public static PointerBuffer glfwGetMonitors() {
+         PointerBuffer pBuffer = PointerBuffer.allocateDirect(1);
+-        pBuffer.put(glfwGetPrimaryMonitor());
++        pBuffer.put(0, glfwGetPrimaryMonitor());
+         return pBuffer;
+     }
+ 
++    @Nullable
++    public static String glfwGetMonitorName(long monitor) {
++        return monitor == glfwGetPrimaryMonitor() ? "iOS Display" : null;
++    }
++
+     public static long glfwGetPrimaryMonitor() {
+         // Prevent NULL check
+         return 1L;
+@@ -907,16 +946,8 @@ public class GLFW
+     @Nullable
+     @NativeType("GLFWvidmode const *")
+     public static GLFWVidMode.Buffer glfwGetVideoModes(@NativeType("GLFWmonitor *") long monitor) {
+-        MemoryStack stack = stackGet(); int stackPointer = stack.getPointer();
+-        try {
+-            // long __result = nglfwGetVideoModes(monitor, memAddress(count));
+-            long __result = glfwGetVideoMode(monitor).address();
+-            GLFWVidMode.Buffer buffer = GLFWVidMode.createSafe(__result, 1);
+-            buffer.put(glfwGetVideoMode(monitor));
+-            return buffer;
+-        } finally {
+-            stack.setPointer(stackPointer);
+-        }
++        // A single screen mode, with position zero so iteration sees it.
++        return GLFWVidMode.createSafe(glfwGetVideoMode(monitor).address(), 1);
+     }
+ 
+     @Nullable
+@@ -994,7 +1025,9 @@ public class GLFW
+     public static void glfwDestroyWindow(long window) {
+         // Check window exists
+         try {
+-            internalGetWindow(window);
++            GLFWWindowProperties win = internalGetWindow(window);
++            if (win.imeStatus != null) win.imeStatus.free();
++            if (win.preedit != null) win.preedit.free();
+             mGLFWWindowMap.remove(window);
+         } catch (IllegalArgumentException e) {
+             System.out.println("GLFW: Warning: failed to remove window " + window);
+@@ -1088,7 +1121,7 @@ public class GLFW
+     public static void glfwPostEmptyEvent() {}
+ 
+     public static int glfwGetInputMode(@NativeType("GLFWwindow *") long window, int mode) {
+-        return internalGetWindow(window).inputModes.get(mode);
++        return internalGetWindow(window).inputModes.getOrDefault(mode, mode == GLFW_CURSOR ? GLFW_CURSOR_NORMAL : GLFW_FALSE);
+     }
+ 
+     public static void glfwSetInputMode(@NativeType("GLFWwindow *") long window, int mode, int value) {
+@@ -1101,7 +1134,12 @@ public class GLFW
+             }
+         }
+ 
+-        internalGetWindow(window).inputModes.put(mode, value);
++        GLFWWindowProperties win = internalGetWindow(window);
++        int previous = glfwGetInputMode(window, mode);
++        win.inputModes.put(mode, value);
++        if (mode == GLFW_IME && previous != value && win.imeStatus != null) {
++            win.imeStatus.invoke(window);
++        }
+     }
+     public static String glfwGetKeyName(int key, int scancode) {
+         // TODO keyname list from GLFW
+diff --git a/JavaApp/src/lwjgl/org/lwjgl/glfw/GLFWWindowProperties.java b/JavaApp/src/lwjgl/org/lwjgl/glfw/GLFWWindowProperties.java
+index 7aff4cd..df848a6 100644
+--- a/JavaApp/src/lwjgl/org/lwjgl/glfw/GLFWWindowProperties.java
++++ b/JavaApp/src/lwjgl/org/lwjgl/glfw/GLFWWindowProperties.java
+@@ -9,6 +9,9 @@ public class GLFWWindowProperties {
+     public CharSequence title;
+     public boolean shouldClose, isInitialSizeCalled, isCursorEntered;
+     public long monitor;
++    GLFWIMEStatusCallback imeStatus;
++    GLFWPreeditCallback preedit;
++    final int[] preeditRect = new int[4];
+     public Map<Integer, Integer> inputModes = new HashMap<>();
+     public Map<Integer, Integer> windowAttribs = new HashMap<>();
+     
+diff --git a/JavaApp/src/lwjgl/org/lwjgl/openal/SOFTSystemEvents.java b/JavaApp/src/lwjgl/org/lwjgl/openal/SOFTSystemEvents.java
+new file mode 100644
+index 0000000..4df92c7
+--- /dev/null
++++ b/JavaApp/src/lwjgl/org/lwjgl/openal/SOFTSystemEvents.java
+@@ -0,0 +1,30 @@
++package org.lwjgl.openal;
++
++import static org.lwjgl.system.JNI.*;
++import static org.lwjgl.system.MemoryUtil.*;
++
++/** Discover the optional device notification extension in the bundled OpenAL. */
++public final class SOFTSystemEvents {
++    private static final int ALC_EVENT_NOT_SUPPORTED_SOFT = 0x19DA;
++    private static final long query = ALC10.alcGetProcAddress(NULL, "alcEventIsSupportedSOFT");
++    private static final long control = ALC10.alcGetProcAddress(NULL, "alcEventControlSOFT");
++    private static final long callback = ALC10.alcGetProcAddress(NULL, "alcEventCallbackSOFT");
++
++    static { System.loadLibrary("ame26"); }
++    private SOFTSystemEvents() {}
++
++    public static int alcEventIsSupportedSOFT(int event, int deviceType) {
++        if (query == NULL || control == NULL || callback == NULL) return ALC_EVENT_NOT_SUPPORTED_SOFT;
++        return invokeI(event, deviceType, query);
++    }
++
++    private static native boolean setEvents(long address, int[] events, boolean enable);
++
++    public static boolean alcEventControlSOFT(int[] events, boolean enable) {
++        return control != NULL && setEvents(control, events, enable);
++    }
++
++    public static void alcEventCallbackSOFT(SOFTSystemEventProcI handler, long user) {
++        if (callback != NULL) invokePPV(memAddressSafe(handler), user, callback);
++    }
++}
 diff --git a/Makefile b/Makefile
 index d50fe9c..f12ac30 100644
 --- a/Makefile
@@ -779,10 +958,10 @@ index 7b73fbe..ef4ae55 100644
  
  @end
 diff --git a/Natives/MinecraftResourceDownloadTask.m b/Natives/MinecraftResourceDownloadTask.m
-index ee1f40f..6e00b7a 100644
+index ee1f40f..d9ccc93 100644
 --- a/Natives/MinecraftResourceDownloadTask.m
 +++ b/Natives/MinecraftResourceDownloadTask.m
-@@ -12,15 +12,33 @@
+@@ -12,15 +12,38 @@
  
  @interface MinecraftResourceDownloadTask ()
  @property AFURLSessionManager* manager;
@@ -796,6 +975,11 @@ index ee1f40f..6e00b7a 100644
 +    if (![response isKindOfClass:NSHTTPURLResponse.class]) return NO;
 +    NSInteger code = ((NSHTTPURLResponse *)response).statusCode;
 +    return code >= 200 && code < 300;
++}
++
++static BOOL isTransientDownloadError(NSError *error) {
++    return [error.domain isEqualToString:NSURLErrorDomain] &&
++        (error.code == NSURLErrorTimedOut || error.code == NSURLErrorNetworkConnectionLost);
 +}
 +
 +// Compressed JSON responses may never report an expected length.
@@ -817,7 +1001,7 @@ index ee1f40f..6e00b7a 100644
      //backgroundSessionConfigurationWithIdentifier:@"net.kdt.pojavlauncher.downloadtask"];
      self.manager = [[AFURLSessionManager alloc] initWithSessionConfiguration:configuration];
      self.fileList = [NSMutableArray new];
-@@ -35,21 +53,26 @@
+@@ -35,40 +58,78 @@
      if (fileExists && [self checkSHA:sha forFile:path altName:altName]) {
          if (success) success();
          return nil;
@@ -833,16 +1017,18 @@ index ee1f40f..6e00b7a 100644
 -    NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:url]];
 -    __block NSProgress *progress;
 -    __block NSURLSessionDownloadTask *task = [self.manager downloadTaskWithRequest:request progress:nil
+-    destination:^NSURL * _Nonnull(NSURL * _Nonnull targetPath, NSURLResponse * _Nonnull response) {
 +    NSURL *source = url.length ? [NSURL URLWithString:url] : nil;
 +    if (!source.host.length || ![source.scheme.lowercaseString isEqualToString:@"https"]) {
 +        [self finishDownloadWithErrorString:[NSString stringWithFormat:localize(@"launcher.mcl.missing_url", nil), name]];
 +        return nil;
 +    }
-+    NSURLRequest *request = [NSURLRequest requestWithURL:source];
++    // Two idle periods must fit inside the installer's 90 second stall guard.
++    NSURLRequest *request = [NSURLRequest requestWithURL:source
++        cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:40];
 +    dispatch_group_t installation = self.installation;
 +    __block NSProgress *fileProgress;
-+    NSURLSessionDownloadTask *task = [self.manager downloadTaskWithRequest:request progress:nil
-     destination:^NSURL * _Nonnull(NSURL * _Nonnull targetPath, NSURLResponse * _Nonnull response) {
++    NSURL *(^destination)(NSURL *, NSURLResponse *) = ^NSURL *(NSURL *targetPath, NSURLResponse *response) {
          NSLog(@"[MCDL] Downloading %@", name);
 -        progress = [self.manager downloadProgressForTask:task];
 -        if (!size && task) {
@@ -853,7 +1039,10 @@ index ee1f40f..6e00b7a 100644
          [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
          [NSFileManager.defaultManager removeItemAtPath:path error:nil];
          return [NSURL fileURLWithPath:path];
-@@ -58,17 +81,28 @@
+-    } completionHandler:^(NSURLResponse * _Nonnull response, NSURL * _Nullable filePath, NSError * _Nullable error) {
++    };
++    void (^finish)(NSURLResponse *, NSURL *, NSError *) = ^(NSURLResponse *response, NSURL *filePath, NSError *error) {
+         if (self.progress.cancelled) {
              // Ignore any further errors
          } else if (error != nil) {
              [self finishDownloadWithError:error file:name];
@@ -872,6 +1061,26 @@ index ee1f40f..6e00b7a 100644
          }
 +        // Callbacks can enqueue more files, so leave only after they return.
 +        if (installation) dispatch_group_leave(installation);
++    };
++
++    NSURLSessionDownloadTask *task = [self.manager downloadTaskWithRequest:request progress:nil
++        destination:destination completionHandler:^(NSURLResponse *response, NSURL *filePath, NSError *error) {
++        if (installation && !self.progress.cancelled && isTransientDownloadError(error)) {
++            // Keep the original file slot and group entry until this single retry finishes.
++            // Passing finish directly prevents a retry loop or a second verification.
++            NSURLSessionDownloadTask *retry = [self.manager downloadTaskWithRequest:request
++                progress:^(NSProgress *current) {
++                    if (current.totalUnitCount > 0) fileProgress.totalUnitCount = current.totalUnitCount;
++                    fileProgress.completedUnitCount = current.completedUnitCount;
++                } destination:destination completionHandler:finish];
++            if (retry) {
++                NSLog(@"[MCDL] Retrying interrupted download once: %@", name);
++                fileProgress.completedUnitCount = 0;
++                [retry resume];
++                return;
++            }
++        }
++        finish(response, filePath, error);
      }];
  
 -    if (size && task) {
@@ -885,7 +1094,7 @@ index ee1f40f..6e00b7a 100644
      }
  
      return task;
-@@ -78,7 +112,7 @@
+@@ -78,7 +139,7 @@
      return [self createDownloadTask:url size:size sha:sha altName:altName toPath:path success:nil];
  }
  
@@ -894,7 +1103,7 @@ index ee1f40f..6e00b7a 100644
      NSProgress *progress = [self.manager downloadProgressForTask:task];
      NSUInteger fileSize = size>0 ? size : 1;
      progress.kind = NSProgressKindFile;
-@@ -86,9 +120,10 @@
+@@ -86,9 +147,10 @@
          progress.totalUnitCount = fileSize;
      }
      [self.progressList addObject:progress];
@@ -906,7 +1115,7 @@ index ee1f40f..6e00b7a 100644
  }
  
  - (void)downloadVersionMetadata:(NSDictionary *)version success:(void (^)())success {
-@@ -202,6 +237,7 @@
+@@ -202,6 +264,7 @@
  
  - (NSArray *)downloadClientAssets {
      NSMutableArray *tasks = [NSMutableArray new];
@@ -914,7 +1123,7 @@ index ee1f40f..6e00b7a 100644
      NSDictionary *assets = self.metadata[@"assetIndexObj"];
      if (!assets) {
          return @[];
-@@ -229,6 +265,9 @@
+@@ -229,6 +292,9 @@
          }
  
          NSString *url = [NSString stringWithFormat:@"https://resources.download.minecraft.net/%@", pathname];
@@ -924,7 +1133,7 @@ index ee1f40f..6e00b7a 100644
          NSURLSessionDownloadTask *task = [self createDownloadTask:url size:size sha:hash altName:name toPath:path success:nil];
          if (task) {
              [tasks addObject:task];
-@@ -239,28 +278,32 @@
+@@ -239,28 +305,32 @@
      return tasks;
  }
  
@@ -970,7 +1179,7 @@ index ee1f40f..6e00b7a 100644
  }
  
  #pragma mark - Modpack installation
-@@ -300,8 +343,9 @@
+@@ -300,8 +370,9 @@
  }
  
  - (void)finishDownloadWithErrorString:(NSString *)error {
@@ -981,7 +1190,7 @@ index ee1f40f..6e00b7a 100644
      showDialog(localize(@"Error", nil), error);
      self.handleError();
  }
-@@ -312,17 +356,14 @@
+@@ -312,17 +383,14 @@
      [self finishDownloadWithErrorString:errorStr];
  }
  
