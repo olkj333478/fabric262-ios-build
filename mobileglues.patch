@@ -1,0 +1,115 @@
+diff --git a/src/main/cpp/gl/getter.cpp b/src/main/cpp/gl/getter.cpp
+index 42478b7..13894e5 100644
+--- a/src/main/cpp/gl/getter.cpp
++++ b/src/main/cpp/gl/getter.cpp
+@@ -274,7 +274,7 @@ const GLubyte * glGetString( GLenum name ) {
+             cached = GetExtensionsList();
+             return (const GLubyte *) cached.c_str();
+ #else
+-            return (const GLubyte *) GetExtensionsList().c_str();
++            return (const GLubyte *) es_ext.c_str();
+ #endif
+         }
+         case GL_SETTINGS_MG: {
+@@ -317,6 +317,7 @@ const GLubyte * glGetStringi(GLenum name, GLuint index) {
+             GLenum target = cache.name;
+             const GLubyte* str = nullptr;
+             const char* delimiter = " ";
++            std::string versionLabel;
+ 
+             switch (target) {
+                 case GL_VENDOR:
+@@ -324,8 +325,8 @@ const GLubyte * glGetStringi(GLenum name, GLuint index) {
+                     delimiter = ", ";
+                     break;
+                 case GL_VERSION:
+-                    str = (const GLubyte*)
+-                        (GLVersion.toString() + " MobileGlues").c_str();
++                    versionLabel = GLVersion.toString() + " MobileGlues";
++                    str = (const GLubyte*)versionLabel.c_str();
+                     delimiter = " .";
+                     break;
+                 case GL_SHADING_LANGUAGE_VERSION:
+diff --git a/src/main/cpp/gl/glsl/glsl_for_es.cpp b/src/main/cpp/gl/glsl/glsl_for_es.cpp
+index 7645eca..353473a 100644
+--- a/src/main/cpp/gl/glsl/glsl_for_es.cpp
++++ b/src/main/cpp/gl/glsl/glsl_for_es.cpp
+@@ -340,6 +340,7 @@ bool checkIfAtomicCounterBufferEmulated(const std::string& glslCode) {
+ std::string GLSLtoGLSLES(const char* glsl_code, GLenum glsl_type, uint essl_version, uint glsl_version, int& return_code) {
+     std::string sha256_string(glsl_code);
+     sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version);
++    sha256_string += "|ios-es3-v2|" + std::to_string(glsl_type);
+     const char* cachedESSL = Cache::get_instance().get(sha256_string.c_str());
+     if (cachedESSL) {
+         LOG_D("GLSL Hit Cache:\n%s\n-->\n%s", glsl_code, cachedESSL)
+diff --git a/src/main/cpp/gl/program.cpp b/src/main/cpp/gl/program.cpp
+index 3de5180..552f88b 100644
+--- a/src/main/cpp/gl/program.cpp
++++ b/src/main/cpp/gl/program.cpp
+@@ -184,8 +184,6 @@ void glGetProgramiv(GLuint program, GLenum pname, GLint* params) {
+         GLES.glGetProgramInfoLog(program, 512, nullptr, infoLog);
+ 
+         LOG_W_FORCE("Program %d linking failed: \n%s", program, infoLog);
+-        LOG_W_FORCE("Now try to cheat.");
+-        *params = GL_TRUE;
+     }
+     CHECK_GL_ERROR
+ }
+diff --git a/src/main/cpp/gl/shader.cpp b/src/main/cpp/gl/shader.cpp
+index e80fdf7..6a7929b 100644
+--- a/src/main/cpp/gl/shader.cpp
++++ b/src/main/cpp/gl/shader.cpp
+@@ -101,7 +101,8 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const* string, c
+         shaderInfo.id = shader;
+         shaderInfo.converted = essl_src;
+         const char* s[] = { essl_src.c_str() };
+-        GLES.glShaderSource(shader, count, s, nullptr);
++        // All input segments were joined before translation.
++        GLES.glShaderSource(shader, 1, s, nullptr);
+         if (hardware->emulate_texture_buffer)
+             shader_map_is_sampler_buffer_emulated[shader] = is_sampler_buffer_emulated;
+     }
+@@ -117,8 +118,6 @@ void glGetShaderiv(GLuint shader, GLenum pname, GLint *params) {
+         GLchar infoLog[512];
+         GLES.glGetShaderInfoLog(shader, 512, nullptr, infoLog);
+         LOG_W_FORCE("Shader %d compilation failed: \n%s", shader, infoLog)
+-        LOG_W_FORCE("Now try to cheat.")
+-        *params = GL_TRUE;
+     }
+     CHECK_GL_ERROR
+ }
+@@ -135,4 +134,4 @@ GLuint glCreateShader(GLenum shaderType) {
+         shader_map_is_sampler_buffer_emulated[shader] = false;
+     CHECK_GL_ERROR
+     return shader;
+-}
+\ No newline at end of file
++}
+diff --git a/src/main/cpp/gles/loader.cpp b/src/main/cpp/gles/loader.cpp
+index ce025e6..ed02c8b 100644
+--- a/src/main/cpp/gles/loader.cpp
++++ b/src/main/cpp/gles/loader.cpp
+@@ -3,6 +3,7 @@
+ //
+ 
+ #include <cstring>
++#include <dlfcn.h>
+ #include <cstdio>
+ #include "loader.h"
+ #include "../includes.h"
+@@ -80,8 +81,13 @@ void load_libs() {
+     gles = open_lib(gles3_lib, gles_override);
+     egl = open_lib(egl_lib, egl_override);
+ #else
+-    gles = (void*)(~(uintptr_t)0);
+-    egl = (void*)(~(uintptr_t)0);
++    // Both the launcher and other wrappers also export GL symbols. Resolve
++    // backend calls directly from ANGLE regardless of the image load order.
++    const int flags = RTLD_LAZY | RTLD_LOCAL | RTLD_FIRST;
++    gles = dlopen("@executable_path/Frameworks/libGLESv2.framework/libGLESv2", flags);
++    egl = dlopen("@executable_path/Frameworks/libEGL.framework/libEGL", flags);
++    if (!gles) gles = RTLD_NEXT;
++    if (!egl) egl = RTLD_NEXT;
+ #endif
+ }
+ 

@@ -326,10 +326,10 @@ index abd83a5..d7c1710 100644
  	<string>Angel Aura Amethyst uses the microphone to enable support for voice chat mods.</string>
  	<key>UIApplicationSceneManifest</key>
 diff --git a/Natives/JavaLauncher.m b/Natives/JavaLauncher.m
-index abc38cb..1e2b8a5 100644
+index abc38cb..7fe4765 100644
 --- a/Natives/JavaLauncher.m
 +++ b/Natives/JavaLauncher.m
-@@ -70,105 +70,31 @@ void init_loadCustomEnv() {
+@@ -70,33 +70,17 @@ void init_loadCustomEnv() {
      }
  }
  
@@ -359,12 +359,21 @@ index abc38cb..1e2b8a5 100644
 -        argv[*argc] = [@"-" stringByAppendingString:jvmarg].UTF8String;
 -
 -        NSLog(@"[JavaLauncher] Added custom JVM flag: %s", argv[*argc]);
--    }
--}
--
- int launchJVM(NSString *username, id launchTarget, int width, int height, int minVersion) {
-     NSLog(@"[JavaLauncher] Beginning JVM launch");
++// 26.2 loads LWJGL's GL provider before GLFW supplies the context hints.
++// Choose once so the cached provider and the window use the same renderer.
++static NSString *rendererForLaunch(NSString *preference, NSDictionary *target) {
++    NSString *version = target[@"id"];
++    if (!preference.length) preference = @"auto";
++    if ([preference isEqualToString:@"auto"] &&
++        ([version isEqualToString:@"26.2"] || [version hasSuffix:@"-26.2"] ||
++         [target[@"inheritsFrom"] isEqual:@"26.2"])) {
++        return @RENDERER_NAME_MOBILEGLUES;
+     }
++    return preference;
+ }
  
+ int launchJVM(NSString *username, id launchTarget, int width, int height, int minVersion) {
+@@ -105,73 +89,30 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
      init_loadDefaultEnv();
      init_loadCustomEnv();
  
@@ -446,9 +455,16 @@ index abc38cb..1e2b8a5 100644
 -        }
 -
          // Setup RENDERER
-         NSString *renderer = [PLProfiles resolveKeyForCurrentProfile:@"renderer"];
-         NSLog(@"[JavaLauncher] RENDERER is set to %@\n", renderer);
-@@ -179,31 +105,9 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+-        NSString *renderer = [PLProfiles resolveKeyForCurrentProfile:@"renderer"];
+-        NSLog(@"[JavaLauncher] RENDERER is set to %@\n", renderer);
++        NSString *preference = [PLProfiles resolveKeyForCurrentProfile:@"renderer"];
++        NSString *renderer = rendererForLaunch(preference, launchTarget);
++        NSLog(@"[JavaLauncher] Preselected OpenGL renderer %@ for %@ (preference %@)",
++              renderer, launchTarget[@"id"], preference);
+         setenv("RENDERER", renderer.UTF8String, 1);
+         // Setup gameDir
+         gameDir = [NSString stringWithFormat:@"%s/instances/%@/%@",
+@@ -179,31 +120,9 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
              [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]]
              .stringByStandardizingPath;
      } else {
@@ -480,7 +496,7 @@ index abc38cb..1e2b8a5 100644
      setenv("JAVA_HOME", javaHome.UTF8String, 1);
      NSLog(@"[JavaLauncher] JAVA_HOME has been set to %@", javaHome);
  
-@@ -243,6 +147,10 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+@@ -243,6 +162,10 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
      margv[++margc] = [NSString stringWithFormat:@"-Duser.home=%s", getenv("AME_HOME")].UTF8String;
      margv[++margc] = [NSString stringWithFormat:@"-Duser.timezone=%@", NSTimeZone.localTimeZone.name].UTF8String;
      margv[++margc] = [NSString stringWithFormat:@"-DUIScreen.maximumFramesPerSecond=%d", (int)UIScreen.mainScreen.maximumFramesPerSecond].UTF8String;
@@ -491,7 +507,7 @@ index abc38cb..1e2b8a5 100644
      margv[++margc] = "-Dorg.lwjgl.glfw.checkThread0=false";
      margv[++margc] = "-Dorg.lwjgl.system.allocator=system";
      //margv[++margc] = "-Dorg.lwjgl.util.NoChecks=true";
-@@ -268,11 +176,6 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+@@ -268,11 +191,6 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
      margv[++margc] = "-XX:+UnlockExperimentalVMOptions";
      margv[++margc] = "-XX:+DisablePrimordialThreadGuardPages";
  
@@ -503,7 +519,7 @@ index abc38cb..1e2b8a5 100644
      // Disable Forge 1.16.x early progress window
      margv[++margc] = "-Dfml.earlyprogresswindow=false";
  
-@@ -351,11 +254,22 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
+@@ -351,11 +269,22 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
  
      if ([launchTarget isKindOfClass:NSDictionary.class]) {
          for (NSString *arg in launchTarget[@"arguments"][@"jvm_processed"]) {

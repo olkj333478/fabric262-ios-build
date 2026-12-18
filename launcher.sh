@@ -3,6 +3,9 @@ set -euo pipefail
 cd app
 git apply --check ../launcher.patch
 git apply ../launcher.patch
+git -C Natives/external/MobileGlues apply "$PWD/../mobileglues.patch"
+sed -n '/^#define RENDERER_NAME_MOBILEGLUES /p' Natives/utils.h > "$RUNNER_TEMP/renderer.inc"
+sed -n '/^static NSString \*rendererForLaunch(/,/^}/p' Natives/JavaLauncher.m >> "$RUNNER_TEMP/renderer.inc"
 # Test the production completion code with simulated transfers on the macOS host.
 installer=Natives/MinecraftResourceDownloadTask.m
 sed -n '/^static BOOL isTransientDownloadError(/,/^}/p; /^static void markVerifiedProgress(/,/^}/p' "$installer" > "$RUNNER_TEMP/progress.inc"

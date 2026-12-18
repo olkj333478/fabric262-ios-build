@@ -5,6 +5,7 @@
 
 #define localize(key, comment) (key)
 #include "progress.inc"
+#include "renderer.inc"
 
 @interface TestSession : NSObject
 @end
@@ -74,6 +75,14 @@
 
 int main(void) {
     @autoreleasepool {
+        NSDictionary *fabric = @{@"id": @"fabric-loader-0.19.3-26.2"};
+        NSString *mobile = @"libmobileglues.dylib";
+        assert([rendererForLaunch(@"auto", fabric) isEqual:mobile]);
+        assert([rendererForLaunch(nil, @{@"id": @"26.2"}) isEqual:mobile]);
+        assert([rendererForLaunch(@"auto", @{@"inheritsFrom": @"26.2"}) isEqual:mobile]);
+        assert([rendererForLaunch(@"libtinygl4angle.dylib", fabric) isEqual:@"libtinygl4angle.dylib"]);
+        assert([rendererForLaunch(@"auto", @{@"id": @"1.12.2"}) isEqual:@"auto"]);
+        puts("PASS: early MobileGlues selection for 26.2, profile overrides and legacy auto");
         assert(isTransientDownloadError([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil]));
         assert(isTransientDownloadError([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorNetworkConnectionLost userInfo:nil]));
         assert(!isTransientDownloadError([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCancelled userInfo:nil]));

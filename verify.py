@@ -23,6 +23,15 @@ def verify(path):
         assert b"-Xint" in launcher and b"-XX:-UseCompiler" in launcher
         assert b"-Dorg.lwjgl.spvc.libname=%@/Frameworks/libspirv-cross-c-shared.0.dylib" in launcher
         assert b"-Djna.boot.library.path=%@/Frameworks" in launcher and b"-Djna.nounpack=true" in launcher
+        assert b"Preselected OpenGL renderer" in launcher and b"libmobileglues.dylib" in launcher
+        renderer = ipa.read(app + "Frameworks/libmobileglues.dylib")
+        for marker in (b"_glShaderSource", b"_glGetShaderiv", b"_glGetString", b"|ios-es3-v2|"):
+            assert marker in renderer, marker
+        for backend in ("libGLESv2", "libEGL"):
+            rel = f"Frameworks/{backend}.framework/{backend}"
+            assert ipa.getinfo(app + rel).file_size > 0
+            assert ("@executable_path/" + rel).encode() in renderer
+        print("PASS: early renderer selection, patched MobileGlues converter and ANGLE backends")
         with zipfile.ZipFile(io.BytesIO(ipa.read(app + "libs/lwjgl.jar"))) as lwjgl:
             for name in ("Spvc", "Spvc$Functions"):
                 cls = lwjgl.read("org/lwjgl/util/spvc/" + name + ".class")

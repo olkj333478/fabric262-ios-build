@@ -31,3 +31,16 @@ echo "$(awk '{print $1;exit}' "$tmp/spvc.sha1")  $tmp/spvc.jar" | sha1sum -c -
 )
 javac -d "$tmp" LwjglCheck.java
 java -cp "$tmp:$tmp/spvc.jar:app/JavaApp/libs/lwjgl/*:app/JavaApp/libs/others/*" LwjglCheck "$tmp/client.jar"
+
+# Compile the same translator as the iOS build, substituting only the device
+# settings and persistent cache. Keep all client assets in the temp directory.
+source_file=src/main/cpp/gl/glsl/glsl_for_es.cpp
+git -C mobileglues apply --include="$source_file" "$PWD/mobileglues.patch"
+sed -n '/^const char\* atomicCounterEmulatedWatermark/,/^std::string GLSLtoGLSLES_1(/{ /^std::string GLSLtoGLSLES_1(/!p; }' \
+    "mobileglues/$source_file" > "$tmp/converter.inc"
+unzip -qq "$tmp/client.jar" 'assets/minecraft/shaders/*' -d "$tmp"
+g++ -std=c++17 -I"$tmp" ShaderCheck.cpp -o "$tmp/shaders" \
+    -Wl,--start-group -lSPIRV $(pkg-config --libs glslang SPIRV-Tools) -Wl,--end-group \
+    -lspirv-cross-c-shared -lGLESv2 -lEGL
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 MESA_GLES_VERSION_OVERRIDE=3.0 \
+    "$tmp/shaders" "$tmp/assets/minecraft/shaders"

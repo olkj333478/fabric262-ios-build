@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compatibility:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +29,18 @@ jobs:
           java-version: |
             8
             25
-      - name: Check Minecraft 26.2 calls against the embedded GLFW bridge
+      - uses: actions/checkout@v4
+        with:
+          repository: MobileGL-Dev/MobileGlues
+          ref: f0fb4d32794a130f4021342605a751ef2d0f84d8
+          path: mobileglues
+          sparse-checkout: src/main/cpp/gl/glsl
+          persist-credentials: false
+      - name: Install software ES 3.0 and shader compiler dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends glslang-dev spirv-tools libspirv-cross-c-shared-dev libegl-dev libgles-dev libgl1-mesa-dri libegl-mesa0
+      - name: Check Minecraft 26.2 LWJGL calls and compile built-in shaders on ES 3.0
         run: bash check-lwjgl.sh
 
   zero:
@@ -83,7 +94,7 @@ jobs:
         id: cache
         with:
           path: launcher.tar
-          key: amethyst-f98c413-java25-v1-${{ hashFiles('launcher.patch', 'launcher.sh', 'profile.py', 'DownloadTests.m', 'bindings.sh', 'lwjgl.py', 'ame26.c') }}
+          key: amethyst-f98c413-java25-v1-${{ hashFiles('launcher.patch', 'mobileglues.patch', 'launcher.sh', 'profile.py', 'DownloadTests.m', 'bindings.sh', 'lwjgl.py', 'ame26.c') }}
       - uses: actions/checkout@v4
         if: steps.cache.outputs.cache-hit != 'true'
         with:
