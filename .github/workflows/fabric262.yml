@@ -9,6 +9,29 @@ concurrency:
   group: fabric-zero-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: AngelAuraMC/Amethyst-iOS
+          ref: f98c4133c72d39e06ceac42b57cc4477c52105fc
+          path: app
+          sparse-checkout: JavaApp
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            25
+      - name: Check Minecraft 26.2 calls against the embedded GLFW bridge
+        run: bash check-lwjgl.sh
+
   zero:
     runs-on: macos-26-intel
     timeout-minutes: 90
@@ -85,7 +108,7 @@ jobs:
           if-no-files-found: error
 
   package:
-    needs: [zero, launcher]
+    needs: [zero, launcher, compatibility]
     runs-on: macos-26
     timeout-minutes: 20
     steps:
